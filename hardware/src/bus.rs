@@ -8,6 +8,12 @@ pub struct Bus {
     pub current_bank: u8,
 }
 
+// Memory-Mapped I/O Register Addresses
+pub const IO_BANK_CONTROL: u16    = 0x1000;
+pub const IO_KBD_STATUS: u16      = 0x1004; // 0 = No Key, 1 = Key Pressed
+pub const IO_KBD_DATA: u16        = 0x1005; // ASCII character code
+pub const IO_DISPLAY_CMD: u16     = 0x1006; // E.g., 0x01 = Clear Screen, 0x02 = Refresh
+
 impl Bus {
     pub fn new() -> Self {
         Self {
@@ -20,10 +26,17 @@ impl Bus {
         }
     }
 
-    pub fn read_byte(&self, addr: u16) -> u8 {
+    pub fn read_byte(&mut self, addr: u16) -> u8 {
         match addr {
             0x0000..=0x0FFF => self.rom[addr as usize],
-            0x1000..=0x1FFF => self.io_registers[(addr - 0x1000) as usize],
+            0x1000..=0x1FFF => {
+                let val = self.io_registers[(addr - 0x1000) as usize];
+                // Reading the keyboard data clears the status flag automatically
+                if addr == IO_KBD_DATA {
+                    self.io_registers[(IO_KBD_STATUS - 0x1000) as usize] = 0; // Clear "Key Pressed"
+                }
+                val
+            }
             0x2000..=0x27FF => self.vram[(addr - 0x2000) as usize],
             0x2800..=0x7FFF => self.fixed_ram[(addr - 0x2800) as usize],
             0x8000..=0xFFFF => self.swappable_ram[(addr - 0x8000) as usize],
@@ -36,10 +49,24 @@ impl Bus {
                 // ROM is read-only, do nothing or panic in strict mode
             }
             0x1000..=0x1FFF => {
+                // Prevent CPU from overwriting read-only keyboard registers
+                if addr == IO_KBD_STATUS || addr == IO_KBD_DATA {
+                    return;
+                }
+
                 self.io_registers[(addr - 0x1000) as usize] = val;
-                // Example: Address 0x1000 is the bank switch register
-                if addr == 0x1000 {
+
+                // Address 0x1000 is the bank switch register
+                if addr == IO_BANK_CONTROL {
                     self.current_bank = val;
+                }
+
+                // Address 0x1006 is the Display Command Register
+                if addr == IO_DISPLAY_CMD {
+                    match val {
+                        0x01 => self.clear_vram(), // Command: Clear Screen
+                        _ => {}
+                    }
                 }
             }
             0x2000..=0x27FF => {
@@ -52,5 +79,19 @@ impl Bus {
                 self.swappable_ram[(addr - 0x8000) as usize] = val;
             }
         }
+    }
+
+    /// Helper to clear the Video RAM
+    pub fn clear_vram(&mut self) {
+        for byte in self.vram.iter_mut() {
+            *byte = 0;
+        }
+    }
+
+    /// External Interface: Push a keycode into the keyboard controller
+    /// Simulates hardware setting the Data and Status registers
+    pub fn poll_keyboard(&mut self, keycode: u8) {
+        self.io_registers[(IO_KBD_DATA - 0x1000) as usize] = keycode;
+        self.io_registers[(IO_KBD_STATUS - 0x1000) as usize] = 1; // Key is ready
     }
 }
