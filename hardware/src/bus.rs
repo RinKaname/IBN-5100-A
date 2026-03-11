@@ -13,6 +13,8 @@ pub const IO_BANK_CONTROL: u16    = 0x1000;
 pub const IO_KBD_STATUS: u16      = 0x1004; // 0 = No Key, 1 = Key Pressed
 pub const IO_KBD_DATA: u16        = 0x1005; // ASCII character code
 pub const IO_DISPLAY_CMD: u16     = 0x1006; // E.g., 0x01 = Clear Screen, 0x02 = Refresh
+pub const IO_TIMER_CONTROL: u16   = 0x1008; // 0 = Timer Off, 1 = Timer On
+pub const IO_TIMER_DIVIDER: u16   = 0x100A; // How many CPU cycles = 1 Timer Tick
 
 impl Bus {
     pub fn new() -> Self {

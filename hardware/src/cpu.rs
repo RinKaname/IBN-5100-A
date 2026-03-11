@@ -41,6 +41,11 @@ pub enum Instruction {
     CALL(u16),         // Call Subroutine at immediate 16-bit address (Addr16)
     RET,               // Return from Subroutine (16-bit instruction)
 
+    // Interrupts
+    EI,                // Enable Interrupts
+    DI,                // Disable Interrupts
+    IRET,              // Interrupt Return (Restore PC and Flags from Stack)
+
     UNKNOWN(u16),      // Unknown Opcode
 }
 
@@ -52,6 +57,9 @@ pub struct CPU {
 
     pub is_halted: bool,
     pub cycles: u64,          // Total clock cycles executed
+
+    pub interrupts_enabled: bool,
+    pub pending_interrupt: Option<u16>, // Holds the address of the interrupt vector
 }
 
 impl CPU {
@@ -63,6 +71,8 @@ impl CPU {
             flags: StatusFlags::empty(),
             is_halted: false,
             cycles: 0,
+            interrupts_enabled: false,
+            pending_interrupt: None,
         }
     }
 
@@ -81,9 +91,38 @@ impl CPU {
             return;
         }
 
+        // Check for pending interrupts before fetching next instruction
+        if self.interrupts_enabled {
+            if let Some(vector_addr) = self.pending_interrupt {
+                self.handle_interrupt(vector_addr, bus);
+                self.pending_interrupt = None;
+            }
+        }
+
         let opcode = self.fetch(bus);
         let instruction = self.decode(opcode, bus);
         self.execute(instruction, bus);
+    }
+
+    fn handle_interrupt(&mut self, vector_addr: u16, bus: &mut Bus) {
+        // 1. Disable interrupts to prevent nested interrupt loops
+        self.interrupts_enabled = false;
+
+        // 2. Push PC to Stack
+        self.sp -= 2;
+        bus.write_byte(self.sp, (self.pc >> 8) as u8);
+        bus.write_byte(self.sp + 1, (self.pc & 0xFF) as u8);
+
+        // 3. Push Flags to Stack (aligned as 16-bit to keep stack aligned)
+        self.sp -= 2;
+        bus.write_byte(self.sp, self.flags.bits());
+        bus.write_byte(self.sp + 1, 0x00);
+
+        // 4. Jump to Interrupt Handler (Vector Address)
+        self.pc = vector_addr;
+
+        // 5. Accumulate penalty cycles for context switch
+        self.cycles += 14;
     }
 
     // Decode 16-bit opcode into Instruction
@@ -96,7 +135,10 @@ impl CPU {
                 match opcode {
                     0x0000 => Instruction::NOP,
                     0x0FFF => Instruction::HLT,
-                    0x0010 => Instruction::RET, // Format: 0000 0000 0001 0000
+                    0x0010 => Instruction::RET,  // Format: 0000 0000 0001 0000
+                    0x0011 => Instruction::EI,   // Format: 0000 0000 0001 0001
+                    0x0012 => Instruction::DI,   // Format: 0000 0000 0001 0010
+                    0x0013 => Instruction::IRET, // Format: 0000 0000 0001 0011
                     _ => Instruction::UNKNOWN(opcode),
                 }
             }
@@ -381,6 +423,31 @@ impl CPU {
 
                 self.pc = (hi << 8) | lo;
                 6
+            }
+            Instruction::EI => {
+                self.interrupts_enabled = true;
+                2
+            }
+            Instruction::DI => {
+                self.interrupts_enabled = false;
+                2
+            }
+            Instruction::IRET => {
+                // 1. Pop Flags from Stack
+                let flags_byte = bus.read_byte(self.sp);
+                self.flags = StatusFlags::from_bits_truncate(flags_byte);
+                self.sp += 2; // We push 16-bit values to keep stack aligned, so pop 2 bytes
+
+                // 2. Pop PC from Stack
+                let hi = bus.read_byte(self.sp) as u16;
+                let lo = bus.read_byte(self.sp + 1) as u16;
+                self.sp += 2;
+                self.pc = (hi << 8) | lo;
+
+                // 3. Re-enable interrupts
+                self.interrupts_enabled = true;
+
+                10 // Popping multiple things takes time
             }
             Instruction::UNKNOWN(op) => {
                 println!("Unknown opcode: {:04X} at PC: {:04X}", op, self.pc - 2);

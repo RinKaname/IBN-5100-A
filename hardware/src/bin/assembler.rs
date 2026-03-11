@@ -54,7 +54,7 @@ fn main() {
 
         // Calculate size of instruction in bytes
         match mnemonic.as_str() {
-            "NOP" | "HLT" | "RET" => {
+            "NOP" | "HLT" | "RET" | "EI" | "DI" | "IRET" => {
                 current_address += 2; // 16-bit
             }
             "LDI" | "ADD" | "SUB" | "OR" | "XOR" | "SHL" | "SHR" | "CMP" | "MUL" | "DIV" => {
@@ -140,9 +140,12 @@ fn main() {
 
         match mnemonic.as_str() {
             // Control/Special (0x0)
-            "NOP" => { binary_output.extend_from_slice(&[0x00, 0x00]); }
-            "HLT" => { binary_output.extend_from_slice(&[0x0F, 0xFF]); }
-            "RET" => { binary_output.extend_from_slice(&[0x00, 0x10]); }
+            "NOP"  => { binary_output.extend_from_slice(&[0x00, 0x00]); }
+            "HLT"  => { binary_output.extend_from_slice(&[0x0F, 0xFF]); }
+            "RET"  => { binary_output.extend_from_slice(&[0x00, 0x10]); }
+            "EI"   => { binary_output.extend_from_slice(&[0x00, 0x11]); }
+            "DI"   => { binary_output.extend_from_slice(&[0x00, 0x12]); }
+            "IRET" => { binary_output.extend_from_slice(&[0x00, 0x13]); }
 
             // LDI R, Imm8 (0x1)
             "LDI" => {
