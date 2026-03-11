@@ -46,7 +46,7 @@ impl CPU {
     }
 
     // Fungsi fetch: mengambil instruksi dari memory berdasarkan PC (Big-Endian)
-    pub fn fetch(&mut self, bus: &Bus) -> u16 {
+    pub fn fetch(&mut self, bus: &mut Bus) -> u16 {
         let hi = bus.read_byte(self.pc) as u16;
         let lo = bus.read_byte(self.pc + 1) as u16;
         let opcode = (hi << 8) | lo;
