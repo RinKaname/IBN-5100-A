@@ -1,6 +1,8 @@
+pub mod bus;
 pub mod cpu;
+pub mod motherboard;
 
-use cpu::Motherboard;
+use motherboard::Motherboard;
 
 fn main() {
     println!("IBN-5100-A Fantasy PC Project");
