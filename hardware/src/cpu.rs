@@ -13,7 +13,7 @@ bitflags! {
     }
 }
 
-pub struct MMU {
+pub struct Bus {
     pub rom: Vec<u8>,           // 0x0000 - 0x0FFF (4KB)
     pub io_registers: Vec<u8>,  // 0x1000 - 0x1FFF (4KB)
     pub vram: Vec<u8>,          // 0x2000 - 0x27FF (2KB)
@@ -23,7 +23,7 @@ pub struct MMU {
     pub current_bank: u8,
 }
 
-impl MMU {
+impl Bus {
     pub fn new() -> Self {
         Self {
             rom: vec![0; 4096],
@@ -79,12 +79,29 @@ pub enum Instruction {
     UNKNOWN(u16),      // Unknown Opcode
 }
 
+pub struct Motherboard {
+    pub cpu: CPU,
+    pub bus: Bus,
+}
+
+impl Motherboard {
+    pub fn new() -> Self {
+        Self {
+            cpu: CPU::new(),
+            bus: Bus::new(),
+        }
+    }
+
+    pub fn step(&mut self) {
+        self.cpu.step(&mut self.bus);
+    }
+}
+
 pub struct CPU {
     pub registers: [u16; 16], // 16 General purpose registers (R0-R15)
     pub pc: u16,              // Program Counter
     pub sp: u16,              // Stack Pointer
     pub flags: StatusFlags,   // Status Flags (Carry, Zero, etc.)
-    pub mmu: MMU,             // Memory Management Unit
 
     pub is_halted: bool,
 }
@@ -96,29 +113,28 @@ impl CPU {
             pc: 0x0000,
             sp: 0xFFFF, // Stack grows downwards, typical for this era
             flags: StatusFlags::empty(),
-            mmu: MMU::new(),
             is_halted: false,
         }
     }
 
     // Fungsi fetch: mengambil instruksi dari memory berdasarkan PC (Big-Endian)
-    pub fn fetch(&mut self) -> u16 {
-        let hi = self.mmu.read_byte(self.pc) as u16;
-        let lo = self.mmu.read_byte(self.pc + 1) as u16;
+    pub fn fetch(&mut self, bus: &Bus) -> u16 {
+        let hi = bus.read_byte(self.pc) as u16;
+        let lo = bus.read_byte(self.pc + 1) as u16;
         let opcode = (hi << 8) | lo;
         self.pc += 2;
         opcode
     }
 
     // Basic instruction cycle loop
-    pub fn step(&mut self) {
+    pub fn step(&mut self, bus: &mut Bus) {
         if self.is_halted {
             return;
         }
 
-        let opcode = self.fetch();
+        let opcode = self.fetch(bus);
         let instruction = self.decode(opcode);
-        self.execute(instruction);
+        self.execute(instruction, bus);
     }
 
     // Decode 16-bit opcode into Instruction
@@ -152,7 +168,7 @@ impl CPU {
         }
     }
 
-    pub fn execute(&mut self, instruction: Instruction) {
+    pub fn execute(&mut self, instruction: Instruction, _bus: &mut Bus) {
         match instruction {
             Instruction::NOP => {
                 // Do nothing
