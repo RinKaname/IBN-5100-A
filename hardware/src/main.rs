@@ -1,6 +1,8 @@
 pub mod bus;
 pub mod cpu;
 pub mod motherboard;
+pub mod display;
+pub mod font;
 
 use std::env;
 use std::fs;
@@ -31,22 +33,30 @@ fn main() {
     println!("Loaded ROM: {} bytes", copy_len);
     println!("Starting execution from PC: 0x{:04X}\n---", amadeus.cpu.pc);
 
-    // Execution Loop
+    // Initialize the Display Window
+    let mut display = display::Display::new();
+
+    // Execution Loop (60 FPS Game Loop)
+    let cycles_per_frame = 16_600; // Roughly 1MHz CPU speed (1M / 60)
+
     let mut step_count = 0;
-    while !amadeus.cpu.is_halted {
-        // Break out if infinite loop
-        if step_count > 10000 {
-            println!("Execution limit reached. Breaking.");
-            break;
+    while !amadeus.cpu.is_halted && display.window.is_open() {
+        // Execute batch of cycles for the current frame
+        let start_cycles = amadeus.cpu.cycles;
+        while !amadeus.cpu.is_halted && (amadeus.cpu.cycles - start_cycles) < cycles_per_frame {
+            amadeus.step();
+            step_count += 1;
+
+            // Safety break to avoid infinite loops hanging the terminal
+            if step_count > 500_000 {
+                println!("Execution limit reached (500k instructions). Breaking.");
+                amadeus.cpu.is_halted = true;
+                break;
+            }
         }
 
-        let _pc = amadeus.cpu.pc;
-        amadeus.step();
-
-        // Debug output for tracing
-        // println!("PC: {:04X} | Cycles: {} | R0: {}", _pc, amadeus.cpu.cycles, amadeus.cpu.registers[0]);
-
-        step_count += 1;
+        // Draw VRAM to screen
+        display.update_from_vram(&amadeus.bus);
     }
 
     println!("---");
