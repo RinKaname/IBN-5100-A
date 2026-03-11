@@ -46,13 +46,6 @@ fn main() {
         while !amadeus.cpu.is_halted && (amadeus.cpu.cycles - start_cycles) < cycles_per_frame {
             amadeus.step();
             step_count += 1;
-
-            // Safety break to avoid infinite loops hanging the terminal
-            if step_count > 500_000 {
-                println!("Execution limit reached (500k instructions). Breaking.");
-                amadeus.cpu.is_halted = true;
-                break;
-            }
         }
 
         // Draw VRAM to screen
