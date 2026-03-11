@@ -21,6 +21,16 @@ pub enum Instruction {
     LDI(usize, u8),    // Load Immediate to Register (Reg, Imm8)
     ADD(usize, usize), // Add Register to Register (Rd, Rs)
 
+    // ALU Math/Logic (Register to Register: Rd, Rs)
+    SUB(usize, usize), // Subtract (Rd = Rd - Rs)
+    OR(usize, usize),  // Bitwise OR (Rd = Rd | Rs)
+    XOR(usize, usize), // Bitwise XOR (Rd = Rd ^ Rs)
+    SHL(usize, usize), // Shift Left (Rd = Rd << Rs)
+    SHR(usize, usize), // Shift Right Logical (Rd = Rd >> Rs)
+    CMP(usize, usize), // Compare (Like SUB, but only sets flags, doesn't store result)
+    MUL(usize, usize), // Multiply (Rd = Rd * Rs)
+    DIV(usize, usize), // Divide (Rd = Rd / Rs)
+
     // Memory Instructions (32-bit: Opcode + 16-bit Immediate Address)
     LD(usize, u16),    // Load from immediate 16-bit address to Register (Reg, Addr16)
     ST(u16, usize),    // Store Register to immediate 16-bit address (Addr16, Reg)
@@ -141,6 +151,54 @@ impl CPU {
                 let addr = self.fetch(bus);
                 Instruction::CALL(addr)
             }
+            0x8 => {
+                // SUB (SUB Rd, Rs)
+                let rd = ((opcode & 0x0F00) >> 8) as usize;
+                let rs = ((opcode & 0x00F0) >> 4) as usize;
+                Instruction::SUB(rd, rs)
+            }
+            0x9 => {
+                // OR (OR Rd, Rs)
+                let rd = ((opcode & 0x0F00) >> 8) as usize;
+                let rs = ((opcode & 0x00F0) >> 4) as usize;
+                Instruction::OR(rd, rs)
+            }
+            0xA => {
+                // XOR (XOR Rd, Rs)
+                let rd = ((opcode & 0x0F00) >> 8) as usize;
+                let rs = ((opcode & 0x00F0) >> 4) as usize;
+                Instruction::XOR(rd, rs)
+            }
+            0xB => {
+                // SHL (SHL Rd, Rs)
+                let rd = ((opcode & 0x0F00) >> 8) as usize;
+                let rs = ((opcode & 0x00F0) >> 4) as usize;
+                Instruction::SHL(rd, rs)
+            }
+            0xC => {
+                // SHR (SHR Rd, Rs)
+                let rd = ((opcode & 0x0F00) >> 8) as usize;
+                let rs = ((opcode & 0x00F0) >> 4) as usize;
+                Instruction::SHR(rd, rs)
+            }
+            0xD => {
+                // CMP (CMP Rd, Rs)
+                let rd = ((opcode & 0x0F00) >> 8) as usize;
+                let rs = ((opcode & 0x00F0) >> 4) as usize;
+                Instruction::CMP(rd, rs)
+            }
+            0xE => {
+                // MUL (MUL Rd, Rs)
+                let rd = ((opcode & 0x0F00) >> 8) as usize;
+                let rs = ((opcode & 0x00F0) >> 4) as usize;
+                Instruction::MUL(rd, rs)
+            }
+            0xF => {
+                // DIV (DIV Rd, Rs)
+                let rd = ((opcode & 0x0F00) >> 8) as usize;
+                let rs = ((opcode & 0x00F0) >> 4) as usize;
+                Instruction::DIV(rd, rs)
+            }
             _ => Instruction::UNKNOWN(opcode),
         }
     }
@@ -176,6 +234,109 @@ impl CPU {
                 self.flags.set(StatusFlags::OVERFLOW, overflow);
 
                 4 // 4 cycles: fetch, decode, read registers, ALU op, write register
+            }
+            Instruction::SUB(rd, rs) => {
+                let a = self.registers[rd];
+                let b = self.registers[rs];
+                let (result, borrow) = a.overflowing_sub(b);
+
+                self.registers[rd] = result;
+
+                self.flags.set(StatusFlags::ZERO, result == 0);
+                self.flags.set(StatusFlags::CARRY, borrow);
+                self.flags.set(StatusFlags::SIGN, (result & 0x8000) != 0);
+
+                let overflow = ((a ^ b) & (a ^ result) & 0x8000) != 0;
+                self.flags.set(StatusFlags::OVERFLOW, overflow);
+
+                4
+            }
+            Instruction::OR(rd, rs) => {
+                let result = self.registers[rd] | self.registers[rs];
+                self.registers[rd] = result;
+                self.flags.set(StatusFlags::ZERO, result == 0);
+                self.flags.set(StatusFlags::SIGN, (result & 0x8000) != 0);
+                self.flags.set(StatusFlags::CARRY, false);
+                self.flags.set(StatusFlags::OVERFLOW, false);
+                4
+            }
+            Instruction::XOR(rd, rs) => {
+                let result = self.registers[rd] ^ self.registers[rs];
+                self.registers[rd] = result;
+                self.flags.set(StatusFlags::ZERO, result == 0);
+                self.flags.set(StatusFlags::SIGN, (result & 0x8000) != 0);
+                self.flags.set(StatusFlags::CARRY, false);
+                self.flags.set(StatusFlags::OVERFLOW, false);
+                4
+            }
+            Instruction::SHL(rd, rs) => {
+                // Shift amount is usually taken from bottom bits
+                let shift_amt = self.registers[rs] & 0x000F;
+                let (result, _carry) = self.registers[rd].overflowing_shl(shift_amt as u32);
+                self.registers[rd] = result;
+                self.flags.set(StatusFlags::ZERO, result == 0);
+                self.flags.set(StatusFlags::SIGN, (result & 0x8000) != 0);
+                // Not perfectly accurate to real CPUs for CARRY/OVERFLOW on shifts, but functional
+                self.flags.set(StatusFlags::CARRY, false);
+                self.flags.set(StatusFlags::OVERFLOW, false);
+                4
+            }
+            Instruction::SHR(rd, rs) => {
+                let shift_amt = self.registers[rs] & 0x000F;
+                let (result, _carry) = self.registers[rd].overflowing_shr(shift_amt as u32);
+                self.registers[rd] = result;
+                self.flags.set(StatusFlags::ZERO, result == 0);
+                self.flags.set(StatusFlags::SIGN, (result & 0x8000) != 0);
+                self.flags.set(StatusFlags::CARRY, false);
+                self.flags.set(StatusFlags::OVERFLOW, false);
+                4
+            }
+            Instruction::CMP(rd, rs) => {
+                let a = self.registers[rd];
+                let b = self.registers[rs];
+                let (result, borrow) = a.overflowing_sub(b);
+
+                // Does NOT store result in Rd
+                self.flags.set(StatusFlags::ZERO, result == 0);
+                self.flags.set(StatusFlags::CARRY, borrow);
+                self.flags.set(StatusFlags::SIGN, (result & 0x8000) != 0);
+                let overflow = ((a ^ b) & (a ^ result) & 0x8000) != 0;
+                self.flags.set(StatusFlags::OVERFLOW, overflow);
+                4
+            }
+            Instruction::MUL(rd, rs) => {
+                let a = self.registers[rd] as u32;
+                let b = self.registers[rs] as u32;
+                let result = a * b; // 32-bit result
+
+                // Store bottom 16 bits in Rd
+                self.registers[rd] = (result & 0xFFFF) as u16;
+
+                self.flags.set(StatusFlags::ZERO, self.registers[rd] == 0);
+                self.flags.set(StatusFlags::SIGN, (self.registers[rd] & 0x8000) != 0);
+                // Carry is often set if the result doesn't fit in 16 bits
+                self.flags.set(StatusFlags::CARRY, result > 0xFFFF);
+                self.flags.set(StatusFlags::OVERFLOW, false);
+
+                12 // Multiplication is typically slower
+            }
+            Instruction::DIV(rd, rs) => {
+                let divisor = self.registers[rs];
+                if divisor == 0 {
+                    // Divide by Zero exception (simplistic handling: just clear reg and set flags)
+                    self.registers[rd] = 0;
+                    self.flags.set(StatusFlags::ZERO, true);
+                    self.flags.set(StatusFlags::CARRY, true); // Use carry as error indicator
+                    self.flags.set(StatusFlags::OVERFLOW, true);
+                } else {
+                    let result = self.registers[rd] / divisor;
+                    self.registers[rd] = result;
+                    self.flags.set(StatusFlags::ZERO, result == 0);
+                    self.flags.set(StatusFlags::SIGN, (result & 0x8000) != 0);
+                    self.flags.set(StatusFlags::CARRY, false);
+                    self.flags.set(StatusFlags::OVERFLOW, false);
+                }
+                16 // Division is very slow
             }
             Instruction::LD(reg, addr) => {
                 // Load 16-bit value from memory (Big-Endian)

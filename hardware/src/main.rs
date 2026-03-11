@@ -9,63 +9,49 @@ fn main() {
 
     let mut amadeus = Motherboard::new();
 
-    // --- Program: Call a Subroutine ---
+    // --- Program: Test Math and Logic ALU ---
 
-    // Main Routine
-    // 0x0000: CALL 0x0008 (Call subroutine at address 8)
-    amadeus.bus.rom[0] = 0x70; amadeus.bus.rom[1] = 0x00;
-    amadeus.bus.rom[2] = 0x00; amadeus.bus.rom[3] = 0x08;
+    // 0x0000: LDI R0, 0x0A (Load 10 into R0)
+    amadeus.bus.rom[0] = 0x10; amadeus.bus.rom[1] = 0x0A;
 
-    // 0x0004: ST 0x2800, R0 (Store Subroutine Result from R0 into RAM address 0x2800)
-    amadeus.bus.rom[4] = 0x40; amadeus.bus.rom[5] = 0x00;
-    amadeus.bus.rom[6] = 0x28; amadeus.bus.rom[7] = 0x00;
+    // 0x0002: LDI R1, 0x05 (Load 5 into R1)
+    amadeus.bus.rom[2] = 0x11; amadeus.bus.rom[3] = 0x05;
 
-    // 0x0008: HLT (Halt)
-    amadeus.bus.rom[8] = 0x0F; amadeus.bus.rom[9] = 0xFF;
+    // 0x0004: MUL R0, R1 (R0 = 10 * 5 = 50 = 0x32)
+    amadeus.bus.rom[4] = 0xE0; amadeus.bus.rom[5] = 0x10; // E = MUL, 0 = R0, 1 = R1
 
-    // Subroutine (at 0x000A) - Wait, we called 0x0008 but we just put HLT at 0x0008. Let's fix the addresses!
+    // 0x0006: LDI R2, 0x10 (Load 16 into R2)
+    amadeus.bus.rom[6] = 0x12; amadeus.bus.rom[7] = 0x10;
 
-    // Let's rewrite the layout properly:
-    // 0x0000: CALL 0x000A (Call subroutine at address 10)
-    amadeus.bus.rom[0] = 0x70; amadeus.bus.rom[1] = 0x00;
-    amadeus.bus.rom[2] = 0x00; amadeus.bus.rom[3] = 0x0A;
+    // 0x0008: SUB R0, R2 (R0 = 50 - 16 = 34 = 0x22)
+    amadeus.bus.rom[8] = 0x80; amadeus.bus.rom[9] = 0x20; // 8 = SUB, 0 = R0, 2 = R2
 
-    // 0x0004: ST 0x2800, R0 (Store Subroutine Result from R0 into RAM address 0x2800)
-    amadeus.bus.rom[4] = 0x40; amadeus.bus.rom[5] = 0x00;
-    amadeus.bus.rom[6] = 0x28; amadeus.bus.rom[7] = 0x00;
+    // 0x000A: CMP R0, R0 (Compare 34 to 34, should set ZERO flag)
+    amadeus.bus.rom[10] = 0xD0; amadeus.bus.rom[11] = 0x00; // D = CMP, 0 = R0, 0 = R0
 
-    // 0x0008: HLT (Halt)
-    amadeus.bus.rom[8] = 0x0F; amadeus.bus.rom[9] = 0xFF;
+    // 0x000C: HLT
+    amadeus.bus.rom[12] = 0x0F; amadeus.bus.rom[13] = 0xFF;
 
-    // Subroutine at 0x000A
-    // 0x000A: LDI R0, 0x42 (Load 66 into R0)
-    amadeus.bus.rom[10] = 0x10; amadeus.bus.rom[11] = 0x42;
+    println!("Initial PC: {:04X}", amadeus.cpu.pc);
 
-    // 0x000C: RET (Return from Subroutine)
-    amadeus.bus.rom[12] = 0x00; amadeus.bus.rom[13] = 0x10;
-
-    println!("Initial PC: {:04X}, SP: {:04X}", amadeus.cpu.pc, amadeus.cpu.sp);
-
-    // Step 1: Execute CALL
     amadeus.step();
-    println!("Executed CALL 0x000A. PC: {:04X}, SP: {:04X}", amadeus.cpu.pc, amadeus.cpu.sp);
+    println!("Executed LDI R0, 10. R0: {}", amadeus.cpu.registers[0]);
 
-    // Step 2: Execute LDI in Subroutine
     amadeus.step();
-    println!("Executed LDI R0, 0x42. PC: {:04X}, R0: 0x{:04X}", amadeus.cpu.pc, amadeus.cpu.registers[0]);
+    println!("Executed LDI R1, 5. R1: {}", amadeus.cpu.registers[1]);
 
-    // Step 3: Execute RET
     amadeus.step();
-    println!("Executed RET. PC: {:04X}, SP: {:04X}", amadeus.cpu.pc, amadeus.cpu.sp);
+    println!("Executed MUL R0, R1. R0: {} (Expected 50)", amadeus.cpu.registers[0]);
 
-    // Step 4: Execute ST
     amadeus.step();
-    let ram_val_hi = amadeus.bus.read_byte(0x2800) as u16;
-    let ram_val_lo = amadeus.bus.read_byte(0x2801) as u16;
-    let ram_val = (ram_val_hi << 8) | ram_val_lo;
-    println!("Executed ST 0x2800, R0. PC: {:04X}, RAM[0x2800]: 0x{:04X}", amadeus.cpu.pc, ram_val);
+    println!("Executed LDI R2, 16. R2: {}", amadeus.cpu.registers[2]);
 
-    // Step 5: Execute HLT
+    amadeus.step();
+    println!("Executed SUB R0, R2. R0: {} (Expected 34)", amadeus.cpu.registers[0]);
+
+    amadeus.step();
+    println!("Executed CMP R0, R0. Zero Flag: {:?}", amadeus.cpu.flags);
+
     amadeus.step();
     println!("Executed HLT. PC: {:04X}, Halted: {}", amadeus.cpu.pc, amadeus.cpu.is_halted);
 }
