@@ -20,6 +20,17 @@ pub enum Instruction {
     HLT,               // Halt Execution
     LDI(usize, u8),    // Load Immediate to Register (Reg, Imm8)
     ADD(usize, usize), // Add Register to Register (Rd, Rs)
+
+    // Memory Instructions (32-bit: Opcode + 16-bit Immediate Address)
+    LD(usize, u16),    // Load from immediate 16-bit address to Register (Reg, Addr16)
+    ST(u16, usize),    // Store Register to immediate 16-bit address (Addr16, Reg)
+
+    // Control Flow (32-bit: Opcode + 16-bit Immediate Address)
+    JMP(u16),          // Jump to immediate 16-bit address (Addr16)
+    JZ(u16),           // Jump if Zero flag is set (Addr16)
+    CALL(u16),         // Call Subroutine at immediate 16-bit address (Addr16)
+    RET,               // Return from Subroutine (16-bit instruction)
+
     UNKNOWN(u16),      // Unknown Opcode
 }
 
@@ -61,12 +72,12 @@ impl CPU {
         }
 
         let opcode = self.fetch(bus);
-        let instruction = self.decode(opcode);
+        let instruction = self.decode(opcode, bus);
         self.execute(instruction, bus);
     }
 
     // Decode 16-bit opcode into Instruction
-    pub fn decode(&self, opcode: u16) -> Instruction {
+    pub fn decode(&mut self, opcode: u16, bus: &mut Bus) -> Instruction {
         let op = (opcode & 0xF000) >> 12; // Top 4 bits
 
         match op {
@@ -75,6 +86,7 @@ impl CPU {
                 match opcode {
                     0x0000 => Instruction::NOP,
                     0x0FFF => Instruction::HLT,
+                    0x0010 => Instruction::RET, // Format: 0000 0000 0001 0000
                     _ => Instruction::UNKNOWN(opcode),
                 }
             }
@@ -92,11 +104,48 @@ impl CPU {
                 let rs = ((opcode & 0x00F0) >> 4) as usize;
                 Instruction::ADD(rd, rs)
             }
+            0x3 => {
+                // LOAD FROM ADDRESS (LD R, Addr16) - 32-bit instruction
+                // Format word 1: 0011 RRRR 0000 0000
+                // Format word 2: AAAA AAAA AAAA AAAA
+                let reg = ((opcode & 0x0F00) >> 8) as usize;
+                let addr = self.fetch(bus); // Fetch next 16-bit word as immediate address
+                Instruction::LD(reg, addr)
+            }
+            0x4 => {
+                // STORE TO ADDRESS (ST Addr16, R) - 32-bit instruction
+                // Format word 1: 0100 RRRR 0000 0000
+                // Format word 2: AAAA AAAA AAAA AAAA
+                let reg = ((opcode & 0x0F00) >> 8) as usize;
+                let addr = self.fetch(bus); // Fetch next 16-bit word as immediate address
+                Instruction::ST(addr, reg)
+            }
+            0x5 => {
+                // JUMP UNCONDITIONAL (JMP Addr16) - 32-bit instruction
+                // Format word 1: 0101 0000 0000 0000
+                // Format word 2: AAAA AAAA AAAA AAAA
+                let addr = self.fetch(bus);
+                Instruction::JMP(addr)
+            }
+            0x6 => {
+                // JUMP IF ZERO (JZ Addr16) - 32-bit instruction
+                // Format word 1: 0110 0000 0000 0000
+                // Format word 2: AAAA AAAA AAAA AAAA
+                let addr = self.fetch(bus);
+                Instruction::JZ(addr)
+            }
+            0x7 => {
+                // CALL SUBROUTINE (CALL Addr16) - 32-bit instruction
+                // Format word 1: 0111 0000 0000 0000
+                // Format word 2: AAAA AAAA AAAA AAAA
+                let addr = self.fetch(bus);
+                Instruction::CALL(addr)
+            }
             _ => Instruction::UNKNOWN(opcode),
         }
     }
 
-    pub fn execute(&mut self, instruction: Instruction, _bus: &mut Bus) {
+    pub fn execute(&mut self, instruction: Instruction, bus: &mut Bus) {
         let cycles_taken = match instruction {
             Instruction::NOP => {
                 // Do nothing
@@ -127,6 +176,50 @@ impl CPU {
                 self.flags.set(StatusFlags::OVERFLOW, overflow);
 
                 4 // 4 cycles: fetch, decode, read registers, ALU op, write register
+            }
+            Instruction::LD(reg, addr) => {
+                // Load 16-bit value from memory (Big-Endian)
+                let hi = bus.read_byte(addr) as u16;
+                let lo = bus.read_byte(addr + 1) as u16;
+                self.registers[reg] = (hi << 8) | lo;
+                6 // Memory access takes longer
+            }
+            Instruction::ST(addr, reg) => {
+                // Store 16-bit value to memory (Big-Endian)
+                let val = self.registers[reg];
+                bus.write_byte(addr, (val >> 8) as u8);
+                bus.write_byte(addr + 1, (val & 0xFF) as u8);
+                6
+            }
+            Instruction::JMP(addr) => {
+                self.pc = addr;
+                4
+            }
+            Instruction::JZ(addr) => {
+                if self.flags.contains(StatusFlags::ZERO) {
+                    self.pc = addr;
+                    4 // Jump taken
+                } else {
+                    2 // Jump not taken
+                }
+            }
+            Instruction::CALL(addr) => {
+                // Push PC to Stack
+                self.sp -= 2;
+                bus.write_byte(self.sp, (self.pc >> 8) as u8);
+                bus.write_byte(self.sp + 1, (self.pc & 0xFF) as u8);
+
+                self.pc = addr;
+                8 // Stack manipulation is slow
+            }
+            Instruction::RET => {
+                // Pop PC from Stack
+                let hi = bus.read_byte(self.sp) as u16;
+                let lo = bus.read_byte(self.sp + 1) as u16;
+                self.sp += 2;
+
+                self.pc = (hi << 8) | lo;
+                6
             }
             Instruction::UNKNOWN(op) => {
                 println!("Unknown opcode: {:04X} at PC: {:04X}", op, self.pc - 2);
