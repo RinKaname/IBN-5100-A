@@ -35,6 +35,10 @@ pub enum Instruction {
     LD(usize, u16),    // Load from immediate 16-bit address to Register (Reg, Addr16)
     ST(u16, usize),    // Store Register to immediate 16-bit address (Addr16, Reg)
 
+    // Register Indirect Memory Instructions (16-bit)
+    LDR(usize, usize), // Load 8-bit byte from address in Rs to Rd (Rd = MEM[Rs])
+    STR(usize, usize), // Store 8-bit byte from Rd to address in Rs (MEM[Rd] = Rs)
+
     // Control Flow (32-bit: Opcode + 16-bit Immediate Address)
     JMP(u16),          // Jump to immediate 16-bit address (Addr16)
     JZ(u16),           // Jump if Zero flag is set (Addr16)
@@ -132,14 +136,27 @@ impl CPU {
         match op {
             0x0 => {
                 // Special or Control Instructions
-                match opcode {
-                    0x0000 => Instruction::NOP,
-                    0x0FFF => Instruction::HLT,
-                    0x0010 => Instruction::RET,  // Format: 0000 0000 0001 0000
-                    0x0011 => Instruction::EI,   // Format: 0000 0000 0001 0001
-                    0x0012 => Instruction::DI,   // Format: 0000 0000 0001 0010
-                    0x0013 => Instruction::IRET, // Format: 0000 0000 0001 0011
-                    _ => Instruction::UNKNOWN(opcode),
+                // LDR format: 0000 1010 DDDD SSSS (0x0A__)
+                // STR format: 0000 1011 DDDD SSSS (0x0B__)
+                let sub_op = (opcode & 0x0F00) >> 8;
+                if sub_op == 0xA {
+                    let rd = ((opcode & 0x00F0) >> 4) as usize;
+                    let rs = (opcode & 0x000F) as usize;
+                    Instruction::LDR(rd, rs)
+                } else if sub_op == 0xB {
+                    let rd = ((opcode & 0x00F0) >> 4) as usize; // Dest Address Reg
+                    let rs = (opcode & 0x000F) as usize;        // Source Data Reg
+                    Instruction::STR(rd, rs)
+                } else {
+                    match opcode {
+                        0x0000 => Instruction::NOP,
+                        0x0FFF => Instruction::HLT,
+                        0x0010 => Instruction::RET,  // Format: 0000 0000 0001 0000
+                        0x0011 => Instruction::EI,   // Format: 0000 0000 0001 0001
+                        0x0012 => Instruction::DI,   // Format: 0000 0000 0001 0010
+                        0x0013 => Instruction::IRET, // Format: 0000 0000 0001 0011
+                        _ => Instruction::UNKNOWN(opcode),
+                    }
                 }
             }
             0x1 => {
@@ -393,6 +410,19 @@ impl CPU {
                 bus.write_byte(addr, (val >> 8) as u8);
                 bus.write_byte(addr + 1, (val & 0xFF) as u8);
                 6
+            }
+            Instruction::LDR(rd, rs) => {
+                // Load 8-bit byte from memory using address in Rs
+                let addr = self.registers[rs];
+                self.registers[rd] = bus.read_byte(addr) as u16;
+                4
+            }
+            Instruction::STR(rd, rs) => {
+                // Store 8-bit byte from Rs to memory using address in Rd
+                let addr = self.registers[rd];
+                let val = (self.registers[rs] & 0xFF) as u8;
+                bus.write_byte(addr, val);
+                4
             }
             Instruction::JMP(addr) => {
                 self.pc = addr;

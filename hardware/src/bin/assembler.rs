@@ -57,7 +57,7 @@ fn main() {
             "NOP" | "HLT" | "RET" | "EI" | "DI" | "IRET" => {
                 current_address += 2; // 16-bit
             }
-            "LDI" | "ADD" | "SUB" | "OR" | "XOR" | "SHL" | "SHR" | "CMP" | "MUL" | "DIV" => {
+            "LDI" | "ADD" | "SUB" | "OR" | "XOR" | "SHL" | "SHR" | "CMP" | "MUL" | "DIV" | "LDR" | "STR" => {
                 current_address += 2; // 16-bit
             }
             "LD" | "ST" | "JMP" | "JZ" | "CALL" => {
@@ -155,8 +155,10 @@ fn main() {
                 binary_output.extend_from_slice(&[(op >> 8) as u8, (op & 0xFF) as u8]);
             }
 
-            // Math/Logic (Rd, Rs) (0x2, 0x8 - 0xF)
-            "ADD" | "SUB" | "OR" | "XOR" | "SHL" | "SHR" | "CMP" | "MUL" | "DIV" => {
+            // Math/Logic & Indirection (Rd, Rs) (0x2, 0x8 - 0xF)
+            // LDR: Load from address in Rs to Rd
+            // STR: Store Rd to address in Rs
+            "ADD" | "SUB" | "OR" | "XOR" | "SHL" | "SHR" | "CMP" | "MUL" | "DIV" | "LDR" | "STR" => {
                 let r_dest = parse_reg(parts[1]);
                 let r_src = parse_reg(parts[2]);
 
@@ -170,10 +172,19 @@ fn main() {
                     "CMP" => 0xD000,
                     "MUL" => 0xE000,
                     "DIV" => 0xF000,
+                    "LDR" => 0x00A0, // Special Control OP (0000 0000 1010 RRRR RRRR)
+                    "STR" => 0x00B0, // Special Control OP (0000 0000 1011 RRRR RRRR)
                     _ => unreachable!(),
                 };
 
-                let op = op_prefix | (r_dest << 8) | (r_src << 4);
+                let op = if mnemonic == "LDR" || mnemonic == "STR" {
+                    // Fit LDR/STR in Special Opcode Block 0x0 (Format: 0000 101X DDDD SSSS)
+                    let sub_op = if mnemonic == "LDR" { 0x0A00 } else { 0x0B00 };
+                    sub_op | (r_dest << 4) | r_src
+                } else {
+                    op_prefix | (r_dest << 8) | (r_src << 4)
+                };
+
                 binary_output.extend_from_slice(&[(op >> 8) as u8, (op & 0xFF) as u8]);
             }
 
