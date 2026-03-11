@@ -26,17 +26,17 @@ fn main() {
     amadeus.bus.rom[6] = 0x0F;
     amadeus.bus.rom[7] = 0xFF;
 
-    println!("Initial PC: {:04X}", amadeus.cpu.pc);
+    println!("Initial PC: {:04X}, Cycles: {}", amadeus.cpu.pc, amadeus.cpu.cycles);
 
     amadeus.step();
-    println!("Executed LDI R0, 21. PC: {:04X}, R0: {}", amadeus.cpu.pc, amadeus.cpu.registers[0]);
+    println!("Executed LDI R0, 21. PC: {:04X}, R0: {}, Cycles: {}", amadeus.cpu.pc, amadeus.cpu.registers[0], amadeus.cpu.cycles);
 
     amadeus.step();
-    println!("Executed LDI R1, 32. PC: {:04X}, R1: {}", amadeus.cpu.pc, amadeus.cpu.registers[1]);
+    println!("Executed LDI R1, 32. PC: {:04X}, R1: {}, Cycles: {}", amadeus.cpu.pc, amadeus.cpu.registers[1], amadeus.cpu.cycles);
 
     amadeus.step();
-    println!("Executed ADD R0, R1. PC: {:04X}, R0: {}", amadeus.cpu.pc, amadeus.cpu.registers[0]);
+    println!("Executed ADD R0, R1. PC: {:04X}, R0: {}, Cycles: {}", amadeus.cpu.pc, amadeus.cpu.registers[0], amadeus.cpu.cycles);
 
     amadeus.step();
-    println!("Executed HALT. PC: {:04X}, Halted: {}", amadeus.cpu.pc, amadeus.cpu.is_halted);
+    println!("Executed HALT. PC: {:04X}, Halted: {}, Cycles: {}", amadeus.cpu.pc, amadeus.cpu.is_halted, amadeus.cpu.cycles);
 }
