@@ -11,15 +11,15 @@ START:
 
 OS_LOOP:
     ; Poll Keyboard Status
-    ; Register IO_KBD_STATUS is at 0x1004
-    LD R0, 0x1004
+    ; Register IO_KBD_STATUS is now at 0x1002 (16-bit word at 1002/1003)
+    LD R0, 0x1002
     LDI R1, 0
     CMP R0, R1
     JZ OS_LOOP      ; If Status == 0 (No Key), keep waiting
 
     ; Key was pressed! Read it.
-    ; IO_KBD_DATA is at 0x1005
-    LD R0, 0x1005
+    ; IO_KBD_DATA is now at 0x1004 (16-bit word at 1004/1005)
+    LD R0, 0x1004
 
     ; We have the ASCII code in R0!
     ; Now, we need to get the current cursor address.
