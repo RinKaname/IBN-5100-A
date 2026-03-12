@@ -9,9 +9,10 @@ pub struct Bus {
 }
 
 // Memory-Mapped I/O Register Addresses
+// We align these to 16-bit boundaries so that 16-bit LD instructions don't cross-read
 pub const IO_BANK_CONTROL: u16    = 0x1000;
-pub const IO_KBD_STATUS: u16      = 0x1004; // 0 = No Key, 1 = Key Pressed
-pub const IO_KBD_DATA: u16        = 0x1005; // ASCII character code
+pub const IO_KBD_STATUS: u16      = 0x1002; // 0 = No Key, 1 = Key Pressed (Uses 1002 and 1003)
+pub const IO_KBD_DATA: u16        = 0x1004; // ASCII character code (Uses 1004 and 1005)
 pub const IO_DISPLAY_CMD: u16     = 0x1006; // E.g., 0x01 = Clear Screen, 0x02 = Refresh
 pub const IO_TIMER_CONTROL: u16   = 0x1008; // 0 = Timer Off, 1 = Timer On
 pub const IO_TIMER_DIVIDER: u16   = 0x100A; // How many CPU cycles = 1 Timer Tick
@@ -34,8 +35,10 @@ impl Bus {
             0x1000..=0x1FFF => {
                 let val = self.io_registers[(addr - 0x1000) as usize];
                 // Reading the keyboard data clears the status flag automatically
-                if addr == IO_KBD_DATA {
-                    self.io_registers[(IO_KBD_STATUS - 0x1000) as usize] = 0; // Clear "Key Pressed"
+                // We check IO_KBD_DATA + 1 because Big-Endian 16-bit LD reads High Byte (1004) then Low Byte (1005).
+                // We only want to clear the flag after the Low Byte (the actual char) is read.
+                if addr == IO_KBD_DATA + 1 {
+                    self.io_registers[(IO_KBD_STATUS - 0x1000 + 1) as usize] = 0; // Clear "Key Pressed"
                 }
                 val
             }
@@ -52,7 +55,7 @@ impl Bus {
             }
             0x1000..=0x1FFF => {
                 // Prevent CPU from overwriting read-only keyboard registers
-                if addr == IO_KBD_STATUS || addr == IO_KBD_DATA {
+                if addr >= IO_KBD_STATUS && addr <= IO_KBD_DATA + 1 {
                     return;
                 }
 
@@ -93,7 +96,9 @@ impl Bus {
     /// External Interface: Push a keycode into the keyboard controller
     /// Simulates hardware setting the Data and Status registers
     pub fn poll_keyboard(&mut self, keycode: u8) {
-        self.io_registers[(IO_KBD_DATA - 0x1000) as usize] = keycode;
-        self.io_registers[(IO_KBD_STATUS - 0x1000) as usize] = 1; // Key is ready
+        // println!("DEBUG: Hardware received keycode: {} ({})", keycode, keycode as char);
+        // Write to Low Byte of the 16-bit register
+        self.io_registers[(IO_KBD_DATA - 0x1000 + 1) as usize] = keycode;
+        self.io_registers[(IO_KBD_STATUS - 0x1000 + 1) as usize] = 1; // Key is ready
     }
 }
