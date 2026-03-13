@@ -449,11 +449,45 @@ CMD_MATH_ADD:
 
 CMD_MATH_SUB:
     ; If R9 > R7, result is negative. Our SUB wraps around to FFFF.
-    ; This CPU doesn't have Jump If Carry.
-    ; It has Jump if Zero.
-    ; We can just print standard ASCII.
-    SUB R7, R9      ; R7 = Diff
-    ; Let's just print R7 + 48 for now. (Assume no negative or >9 for v0.1 tests)
+    ; This CPU doesn't have Jump If Carry or Sign.
+    ; But both R7 and R9 are 0-9. We can check which is larger.
+    ; Since R7 and R9 are needed for the result, we copy them.
+    LDI R10, 0
+    ADD R10, R7
+    LDI R11, 0
+    ADD R11, R9
+
+MATH_SUB_COMPARE:
+    ; If R9 reaches 0 first (or they are equal), result is >= 0
+    LDI R4, 0
+    CMP R11, R4
+    JZ MATH_SUB_POSITIVE
+
+    ; If R7 reaches 0 first, result is negative
+    CMP R10, R4
+    JZ MATH_SUB_NEGATIVE
+
+    ; Decrement both and repeat
+    LDI R4, 1
+    SUB R10, R4
+    SUB R11, R4
+    JMP MATH_SUB_COMPARE
+
+MATH_SUB_POSITIVE:
+    SUB R7, R9      ; R7 = R7 - R9
+    JMP CMD_MATH_PRINT
+
+MATH_SUB_NEGATIVE:
+    ; Result is negative. Print '-' sign first.
+    LDI R0, 45      ; '-'
+    CALL PRINT_CHAR
+
+    ; Calculate absolute difference: R9 - R7
+    SUB R9, R7
+
+    ; Move result to R7 for printing
+    LDI R7, 0
+    ADD R7, R9
     JMP CMD_MATH_PRINT
 
 CMD_MATH_PRINT:
