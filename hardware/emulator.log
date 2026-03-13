@@ -1,0 +1,6 @@
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.07s
+     Running `target/debug/hardware os.bin`
+IBN-5100-A Fantasy PC Project
+Loaded ROM: 854 bytes
+Starting execution from PC: 0x0000
+---
