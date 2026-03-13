@@ -83,9 +83,9 @@ impl CPU {
     // Fungsi fetch: mengambil instruksi dari memory berdasarkan PC (Big-Endian)
     pub fn fetch(&mut self, bus: &mut Bus) -> u16 {
         let hi = bus.read_byte(self.pc) as u16;
-        let lo = bus.read_byte(self.pc + 1) as u16;
+        let lo = bus.read_byte(self.pc.wrapping_add(1)) as u16;
         let opcode = (hi << 8) | lo;
-        self.pc += 2;
+        self.pc = self.pc.wrapping_add(2);
         opcode
     }
 
@@ -113,14 +113,14 @@ impl CPU {
         self.interrupts_enabled = false;
 
         // 2. Push PC to Stack
-        self.sp -= 2;
+        self.sp = self.sp.wrapping_sub(2);
         bus.write_byte(self.sp, (self.pc >> 8) as u8);
-        bus.write_byte(self.sp + 1, (self.pc & 0xFF) as u8);
+        bus.write_byte(self.sp.wrapping_add(1), (self.pc & 0xFF) as u8);
 
         // 3. Push Flags to Stack (aligned as 16-bit to keep stack aligned)
-        self.sp -= 2;
+        self.sp = self.sp.wrapping_sub(2);
         bus.write_byte(self.sp, self.flags.bits());
-        bus.write_byte(self.sp + 1, 0x00);
+        bus.write_byte(self.sp.wrapping_add(1), 0x00);
 
         // 4. Jump to Interrupt Handler (Vector Address)
         self.pc = vector_addr;
@@ -400,7 +400,7 @@ impl CPU {
             Instruction::LD(reg, addr) => {
                 // Load 16-bit value from memory (Big-Endian)
                 let hi = bus.read_byte(addr) as u16;
-                let lo = bus.read_byte(addr + 1) as u16;
+                let lo = bus.read_byte(addr.wrapping_add(1)) as u16;
                 self.registers[reg] = (hi << 8) | lo;
                 6 // Memory access takes longer
             }
@@ -408,7 +408,7 @@ impl CPU {
                 // Store 16-bit value to memory (Big-Endian)
                 let val = self.registers[reg];
                 bus.write_byte(addr, (val >> 8) as u8);
-                bus.write_byte(addr + 1, (val & 0xFF) as u8);
+                bus.write_byte(addr.wrapping_add(1), (val & 0xFF) as u8);
                 6
             }
             Instruction::LDR(rd, rs) => {
@@ -438,9 +438,9 @@ impl CPU {
             }
             Instruction::CALL(addr) => {
                 // Push PC to Stack
-                self.sp -= 2;
+                self.sp = self.sp.wrapping_sub(2);
                 bus.write_byte(self.sp, (self.pc >> 8) as u8);
-                bus.write_byte(self.sp + 1, (self.pc & 0xFF) as u8);
+                bus.write_byte(self.sp.wrapping_add(1), (self.pc & 0xFF) as u8);
 
                 self.pc = addr;
                 8 // Stack manipulation is slow
@@ -448,8 +448,8 @@ impl CPU {
             Instruction::RET => {
                 // Pop PC from Stack
                 let hi = bus.read_byte(self.sp) as u16;
-                let lo = bus.read_byte(self.sp + 1) as u16;
-                self.sp += 2;
+                let lo = bus.read_byte(self.sp.wrapping_add(1)) as u16;
+                self.sp = self.sp.wrapping_add(2);
 
                 self.pc = (hi << 8) | lo;
                 6
@@ -466,12 +466,12 @@ impl CPU {
                 // 1. Pop Flags from Stack
                 let flags_byte = bus.read_byte(self.sp);
                 self.flags = StatusFlags::from_bits_truncate(flags_byte);
-                self.sp += 2; // We push 16-bit values to keep stack aligned, so pop 2 bytes
+                self.sp = self.sp.wrapping_add(2); // We push 16-bit values to keep stack aligned, so pop 2 bytes
 
                 // 2. Pop PC from Stack
                 let hi = bus.read_byte(self.sp) as u16;
-                let lo = bus.read_byte(self.sp + 1) as u16;
-                self.sp += 2;
+                let lo = bus.read_byte(self.sp.wrapping_add(1)) as u16;
+                self.sp = self.sp.wrapping_add(2);
                 self.pc = (hi << 8) | lo;
 
                 // 3. Re-enable interrupts
