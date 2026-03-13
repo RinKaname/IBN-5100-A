@@ -100,7 +100,7 @@ HANDLE_BACKSPACE:
     LDI R3, 8
     SHL R2, R3      ; R2 = 0x2900
     CMP R1, R2
-    JZ OS_LOOP      ; Empty, do nothing
+    JZ BEEP_ERROR   ; Empty, do nothing but beep!
 
     ; Move buffer cursor back
     LDI R2, 1
@@ -526,7 +526,15 @@ MATH_PRINT_ONES:
     CALL PRINT_CHAR
     RET
 
+BEEP_ERROR:
+    LDI R0, 1
+    ST 0x100C, R0   ; Write 1 to Speaker Register
+    JMP OS_LOOP
+
 CMD_ERROR:
+    LDI R0, 1
+    ST 0x100C, R0   ; Write 1 to Speaker Register
+
     LDI R0, 83 ; S
     CALL PRINT_CHAR
     LDI R0, 89 ; Y
@@ -555,4 +563,3 @@ CMD_ERROR:
 
 CMD_DONE:
     RET
-
