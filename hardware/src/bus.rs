@@ -78,7 +78,10 @@ impl Bus {
                 }
 
                 // Address 0x100C is the Speaker
-                if addr == IO_SPEAKER && val == 0x01 {
+                // The CPU does a 16-bit store (Big-Endian). If OS does `LDI R0, 1` then `ST 0x100C, R0`,
+                // it writes 0x00 to 0x100C and 0x01 to 0x100D.
+                // We listen on the low byte (IO_SPEAKER + 1) to trigger the beep.
+                if addr == IO_SPEAKER + 1 && val == 0x01 {
                     self.audio.beep();
                     self.io_registers[(addr - 0x1000) as usize] = 0; // Auto-clear after beep
                 }

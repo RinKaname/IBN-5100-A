@@ -2,45 +2,40 @@ use std::time::Duration;
 
 pub struct AudioDevice {
     _stream: Option<rodio::OutputStream>,
-    stream_handle: Option<rodio::OutputStreamHandle>,
+    sink: Option<rodio::Sink>,
 }
 
 impl AudioDevice {
     pub fn new() -> Self {
         match rodio::OutputStream::try_default() {
             Ok((stream, stream_handle)) => {
+                let sink = rodio::Sink::try_new(&stream_handle).ok();
                 Self {
                     _stream: Some(stream),
-                    stream_handle: Some(stream_handle),
+                    sink,
                 }
             }
             Err(e) => {
                 println!("Failed to initialize audio stream: {}", e);
-                Self { _stream: None, stream_handle: None }
+                Self { _stream: None, sink: None }
             }
         }
     }
 
     pub fn beep(&self) {
-        if let Some(stream_handle) = &self.stream_handle {
-            if let Ok(sink) = rodio::Sink::try_new(stream_handle) {
-                // Authentic, gritty 800 Hz, 150ms square wave buzzer.
-                let freq = 800.0;
-                let duration = Duration::from_millis(150);
+        if let Some(sink) = &self.sink {
+            // Authentic, gritty 800 Hz, 150ms square wave buzzer.
+            let freq = 800.0;
+            let duration = Duration::from_millis(150);
 
-                use rodio::source::Source;
+            use rodio::source::Source;
 
-                // Create a basic square wave by taking a sine wave and using signum
-                // However, rodio's SineWave doesn't map directly to a signum transform easily.
-                // We'll create a custom lightweight SquareWave source.
-                let source = SquareWave::new(freq as u32)
-                    .amplify(0.2) // Square waves are very loud
-                    .take_duration(duration);
+            let source = SquareWave::new(freq as u32)
+                .amplify(0.2) // Square waves are very loud
+                .take_duration(duration);
 
-                sink.append(source);
-                // Sink is detached here. It will play to completion and then drop itself.
-                sink.detach();
-            }
+            sink.append(source);
+            // We do not detach the sink. We keep it alive in the struct.
         }
     }
 }
