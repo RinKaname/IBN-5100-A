@@ -1,4 +1,4 @@
-# A-BASIC (Amadeus BASIC) V0.3
+# A-BASIC (Amadeus BASIC) V0.4
 
 A-BASIC is the primary, interactive operating system shell for the **IBN-5100-A** (Amadeus) Fantasy PC. It is written entirely in the custom 16-bit RISC assembly language of the host hardware and runs directly on the bare metal.
 
@@ -38,7 +38,7 @@ The `PRINT` command echoes raw text back to the terminal.
 > PRINT HELLO WORLD
 HELLO WORLD
 ```
-*(In V0.3, quotes are not used or required for raw string printing).*
+*(In V0.4, quotes are not used or required for raw string printing).*
 
 ### 5. `CLS` Command
 Clears the screen (fills Video RAM with spaces) and resets the cursor to the top-left corner.
@@ -46,7 +46,33 @@ Clears the screen (fills Video RAM with spaces) and resets the cursor to the top
 > CLS
 ```
 
-### 6. Mathematical Operations
+### 6. Program Memory (Line Numbers)
+In V0.4, A-BASIC introduces programmable memory! If you prefix any command with a numerical digit, A-BASIC will not execute it immediately. Instead, it will store the command in the Fixed RAM Program Buffer (starting at `0x3000`).
+
+```basic
+> 10 LET A = 5
+> 20 LET B = A * 2
+> 30 PRINT B
+```
+*(Note for V0.4: Lines are appended to memory exactly as they are typed. Out-of-order line insertion or replacing existing lines is not yet supported. Please type programs sequentially!).*
+
+### 7. `LIST` Command
+The `LIST` command prints the current program stored in memory to the screen.
+```basic
+> LIST
+10 LET A = 5
+20 LET B = A * 2
+30 PRINT B
+```
+
+### 8. `RUN` Command
+The `RUN` command sequentially executes the stored program from the beginning.
+```basic
+> RUN
+10
+```
+
+### 9. Mathematical Operations
 A-BASIC supports full 16-bit signed integer math (`-32768` to `32767`).
 Supported operators:
 - `+` (Addition)

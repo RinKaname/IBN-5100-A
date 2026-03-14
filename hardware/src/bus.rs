@@ -6,7 +6,6 @@ pub struct Bus {
     pub swappable_ram: Vec<u8>, // 0x8000 - 0xFFFF (32KB)
 
     pub current_bank: u8,
-    pub audio: crate::audio::AudioDevice,
 }
 
 // Memory-Mapped I/O Register Addresses
@@ -17,7 +16,6 @@ pub const IO_KBD_DATA: u16        = 0x1004; // ASCII character code (Uses 1004 a
 pub const IO_DISPLAY_CMD: u16     = 0x1006; // E.g., 0x01 = Clear Screen, 0x02 = Refresh
 pub const IO_TIMER_CONTROL: u16   = 0x1008; // 0 = Timer Off, 1 = Timer On
 pub const IO_TIMER_DIVIDER: u16   = 0x100A; // How many CPU cycles = 1 Timer Tick
-pub const IO_SPEAKER: u16         = 0x100C; // Write 1 to beep
 
 impl Bus {
     pub fn new() -> Self {
@@ -28,7 +26,6 @@ impl Bus {
             fixed_ram: vec![0; 22528], // 22KB
             swappable_ram: vec![0; 32768], // 32KB
             current_bank: 0,
-            audio: crate::audio::AudioDevice::new(),
         }
     }
 
@@ -75,15 +72,6 @@ impl Bus {
                         0x01 => self.clear_vram(), // Command: Clear Screen
                         _ => {}
                     }
-                }
-
-                // Address 0x100C is the Speaker
-                // The CPU does a 16-bit store (Big-Endian). If OS does `LDI R0, 1` then `ST 0x100C, R0`,
-                // it writes 0x00 to 0x100C and 0x01 to 0x100D.
-                // We listen on the low byte (IO_SPEAKER + 1) to trigger the beep.
-                if addr == IO_SPEAKER + 1 && val == 0x01 {
-                    self.audio.beep();
-                    self.io_registers[(addr - 0x1000) as usize] = 0; // Auto-clear after beep
                 }
             }
             0x2000..=0x27FF => {
