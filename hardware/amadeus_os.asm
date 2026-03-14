@@ -1,4 +1,4 @@
-; A-BASIC V0.2 for IBN-5100-A
+; A-BASIC V0.3 for IBN-5100-A
 ; -----------------------------------
 ; VRAM Address: 0x2000 to 0x23FF
 ; Cursor Position RAM: 0x2800
