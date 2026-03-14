@@ -10,7 +10,28 @@ START:
     ; Initialize System
     CALL CLEAR_SCREEN
 
-    ; Print "A-BASIC V0.2"
+    ; Initialize Variables A-Z (0x2B00 to 0x2B33) to 0
+    LDI R1, 0x2B
+    LDI R2, 8
+    SHL R1, R2      ; R1 = 0x2B00
+
+    LDI R2, 0x2B
+    LDI R3, 8
+    SHL R2, R3
+    LDI R3, 52      ; 26 variables * 2 bytes each
+    ADD R2, R3      ; R2 = 0x2B34
+
+    LDI R0, 0
+INIT_VARS_LOOP:
+    STR R1, R0
+    LDI R3, 1
+    ADD R1, R3
+    CMP R1, R2
+    JZ INIT_VARS_DONE
+    JMP INIT_VARS_LOOP
+INIT_VARS_DONE:
+
+    ; Print "A-BASIC V0.3"
     LDI R0, 65 ; 'A'
     CALL PRINT_CHAR
     LDI R0, 45 ; '-'
@@ -33,7 +54,7 @@ START:
     CALL PRINT_CHAR
     LDI R0, 46 ; '.'
     CALL PRINT_CHAR
-    LDI R0, 50 ; '2'
+    LDI R0, 51 ; '3'
     CALL PRINT_CHAR
 
     CALL NEWLINE
@@ -239,8 +260,17 @@ PARSE_COMMAND:
     CMP R2, R6
     JZ CMD_DONE
 
+    ; Set Context to 0 (PRINT/MATH mode)
+    LDI R0, 0
+    ST 0x2806, R0
+
     ; Load first char
     LDR R0, R2
+
+    ; Check for LET
+    LDI R4, 76      ; 'L'
+    CMP R0, R4
+    JZ CMD_CHECK_LET
 
     ; Check for CLS
     LDI R4, 67      ; 'C'
@@ -257,19 +287,93 @@ PARSE_COMMAND:
     CMP R0, R4
     JZ CMD_MATH
 
-    ; Is it '0'-'9'?
-    LDI R10, 0
-    ADD R10, R0
-    LDI R4, 48
-    LDI R11, 0
-    ADD R11, R10
-    SUB R11, R4
-    LDI R4, 10
-    LDI R12, 0
-    ADD R12, R11
+    ; Is it 'A'-'Z'?
+    ; ATOI now handles A-Z, so we can just jump to MATH.
+    JMP CMD_MATH
 
-    ; Compare R12 (R0 - '0') < 10. Since we don't have JS, we can just do subtraction loop
-    ; or check explicitly. For now, since ATOI handles digits, let's just jump to Math and let ATOI fail if not.
+CMD_CHECK_LET:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 69      ; 'E'
+    CMP R0, R5
+    JZ CMD_CHECK_LET_T
+    JMP CMD_ERROR
+CMD_CHECK_LET_T:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 84      ; 'T'
+    CMP R0, R5
+    JZ CMD_DO_LET
+    JMP CMD_ERROR
+
+CMD_DO_LET:
+    LDI R4, 1
+    ADD R2, R4
+
+    ; Skip spaces after LET
+    CALL SKIP_SPACES
+    CMP R2, R6
+    JZ CMD_ERROR
+
+    ; Next char should be a variable A-Z
+    LDR R0, R2
+
+    ; 'A' is 65, 'Z' is 90
+    LDI R4, 65
+    LDI R5, 0
+    ADD R5, R0
+    SUB R5, R4     ; R5 = R0 - 65
+
+    LDI R11, 26
+    LDI R12, 0
+    ADD R12, R5
+    DIV R12, R11
+
+    LDI R4, 0
+    CMP R12, R4
+    JZ LET_VAR_OK
+    JMP CMD_ERROR
+
+LET_VAR_OK:
+    ; It's A-Z. Calculate target address: 0x2B00 + R5 * 2
+    LDI R12, 2
+    MUL R5, R12
+    LDI R4, 0x2B
+    LDI R12, 8
+    SHL R4, R12
+    ADD R4, R5
+
+    ; Store target address in 0x2804
+    ST 0x2804, R4
+
+    ; Set Context to 1 (LET mode)
+    LDI R4, 1
+    ST 0x2806, R4
+
+    ; Consume variable char
+    LDI R4, 1
+    ADD R2, R4
+
+    ; Skip spaces
+    CALL SKIP_SPACES
+    CMP R2, R6
+    JZ CMD_ERROR
+
+    ; Read '=' (61)
+    LDR R0, R2
+    LDI R4, 61
+    CMP R0, R4
+    JZ LET_EQUALS_OK
+    JMP CMD_ERROR
+
+LET_EQUALS_OK:
+    ; Consume '='
+    LDI R4, 1
+    ADD R2, R4
+
+    ; Now parse expression
     JMP CMD_MATH
 
 CMD_CHECK_CLS:
@@ -467,6 +571,31 @@ MATH_DIV:
     JMP MATH_EXPR_LOOP
 
 MATH_DONE:
+    ; Check context. If 0, ITOA. If 1, store to RAM.
+    LD R4, 0x2806
+    LDI R5, 0
+    CMP R4, R5
+    JZ MATH_PRINT_RES
+
+    ; LET mode. Store R12 to target address.
+    LD R4, 0x2804
+
+    ; Our CPU lacks 16-bit register indirect store.
+    ; Store High Byte
+    LDI R13, 0
+    ADD R13, R12
+    LDI R5, 8
+    SHR R13, R5
+    STR R4, R13
+
+    ; Store Low Byte
+    LDI R5, 1
+    ADD R4, R5
+    STR R4, R12
+
+    JMP CMD_DONE
+
+MATH_PRINT_RES:
     LDI R8, 0
     ADD R8, R12
     CALL ITOA
@@ -633,8 +762,66 @@ ATOI_LOOP:
 
     LDR R0, R2
 
-    ; Is it < '0' (48)?
-    ; To do this without JS/JC, we'd need to subtract from '0'.
+    ; Check if it's a variable (A-Z)
+    ; 'A' is 65, 'Z' is 90
+    LDI R4, 65
+    LDI R5, 0
+    ADD R5, R0
+    SUB R5, R4     ; R5 = R0 - 65
+
+    ; If R0 < 65, R5 underflowed (large positive number)
+    LDI R11, 26    ; 26 letters
+    LDI R12, 0
+    ADD R12, R5
+    DIV R12, R11   ; R12 = R5 / 26
+
+    LDI R4, 0
+    CMP R12, R4
+    JZ ATOI_IS_VARIABLE
+
+    ; Not a variable, must be a digit
+    JMP ATOI_IS_DIGIT
+
+ATOI_IS_VARIABLE:
+    ; It's A-Z. R5 contains the index (0-25).
+    ; Address = 0x2B00 + (R5 * 2)
+    LDI R12, 2
+    MUL R5, R12    ; Offset in bytes
+
+    LDI R4, 0x2B
+    LDI R12, 8
+    SHL R4, R12    ; R4 = 0x2B00
+    ADD R4, R5     ; R4 = Address of variable
+
+    ; Load 16-bit value from memory
+    ; Wait, LDR loads 8 bits and STR stores 8 bits.
+    ; Our CPU does not have a 16-bit register-indirect load/store.
+    ; We must load/store High Byte then Low Byte.
+
+    ; Read High Byte
+    LDR R8, R4
+    LDI R12, 8
+    SHL R8, R12
+
+    ; Read Low Byte
+    LDI R12, 1
+    ADD R4, R12
+    LDR R12, R4
+    OR R8, R12
+
+    ; Clear error flag
+    LDI R9, 0
+
+    ; Consume variable char
+    LDI R4, 1
+    ADD R2, R4
+
+    ; A variable is complete by itself, we don't parse multiple characters
+    ; We jump straight to finish.
+    JMP ATOI_FINISH
+
+ATOI_IS_DIGIT:
+    ; Check if it matches exactly '0'-'9' (48-57)
     ; We can just check exactly or assume valid for V0.2.
     ; Actually, let's assume if it matches '0'-'9' we process it, else we break.
 
@@ -643,30 +830,6 @@ ATOI_LOOP:
     ADD R5, R0
     SUB R5, R4     ; R5 = R0 - '0'
 
-    ; We don't have JS.
-    ; Let's just do equality checks for '0' to '9' to be absolutely safe and within ISA.
-    ; Or we can divide by 10 and if it's 4, it's 40-49.
-
-    LDI R11, 10
-    LDI R4, 0
-    ADD R4, R0
-    DIV R4, R11    ; R4 = R0 / 10
-    LDI R11, 4
-    CMP R4, R11
-    JZ ATOI_IS_DIGIT
-
-    ; If not 40-49, is it 50-57 ('2' to '9')?
-    LDI R11, 5
-    CMP R4, R11
-    JZ ATOI_IS_DIGIT
-    JMP ATOI_FINISH ; Not a digit! Break loop.
-
-ATOI_IS_DIGIT:
-    ; Wait, ASCII '0'-'9' is 48-57.
-    ; 48/10 = 4, 57/10 = 5.
-    ; But '2' to '9' is 50-57, which div 10 is 5.
-    ; But what about 58 (':'), 59 (';')? They are also 50-59!
-    ; Okay, equality checks it is.
     LDI R4, 48
     CMP R0, R4
     JZ ATOI_PROCESS
