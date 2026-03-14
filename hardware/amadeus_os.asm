@@ -1,15 +1,16 @@
-; A-BASIC V0.1 for IBN-5100-A
+; A-BASIC V0.2 for IBN-5100-A
 ; -----------------------------------
 ; VRAM Address: 0x2000 to 0x23FF
 ; Cursor Position RAM: 0x2800
 ; Input Buffer RAM: 0x2900 - 0x293F (64 chars)
 ; Input Buffer Cursor RAM: 0x2802
+; Temp Int Buffer: 0x2A00 - 0x2A0F (16 bytes for ITOA)
 
 START:
     ; Initialize System
     CALL CLEAR_SCREEN
 
-    ; Print "A-BASIC V0.1"
+    ; Print "A-BASIC V0.2"
     LDI R0, 65 ; 'A'
     CALL PRINT_CHAR
     LDI R0, 45 ; '-'
@@ -32,7 +33,7 @@ START:
     CALL PRINT_CHAR
     LDI R0, 46 ; '.'
     CALL PRINT_CHAR
-    LDI R0, 49 ; '1'
+    LDI R0, 50 ; '2'
     CALL PRINT_CHAR
 
     CALL NEWLINE
@@ -233,67 +234,45 @@ PARSE_COMMAND:
     CMP R1, R2
     JZ CMD_DONE     ; Empty line, just return
 
+    ; Skip Spaces
+    CALL SKIP_SPACES
+    CMP R2, R6
+    JZ CMD_DONE
+
     ; Load first char
     LDR R0, R2
 
-    ; Check if it's a digit (math)
-    LDI R4, 48      ; '0'
-    LDI R5, 57      ; '9'
-
-    ; IS DIGIT?
-    ; IF R0 < 48 JUMP TO CHECK_CLS
-    ; Our CMP only sets ZERO flag.
-    ; We need a different way or check exact matches.
-    ; Wait! The flags register has a Sign flag.
-    ; If we SUB R0, R4... if R0 was < 48, result is negative.
-    ; But our CPU doesn't have Jump If Sign. Only Jump If Zero (JZ).
-    ; We'll have to check exactly, or implement Math later if too hard.
-    ; Let's check exactly for 'C' and 'P' first.
-
-    LDI R4, 67      ; 'C' (for CLS)
+    ; Check for CLS
+    LDI R4, 67      ; 'C'
     CMP R0, R4
     JZ CMD_CHECK_CLS
 
-    LDI R4, 80      ; 'P' (for PRINT)
+    ; Check for PRINT
+    LDI R4, 80      ; 'P'
     CMP R0, R4
     JZ CMD_CHECK_PRINT
 
-    ; Check Math - let's check exact digits 0-9
-    LDI R4, 48
-    CMP R0, R4
-    JZ CMD_MATH
-    LDI R4, 49
-    CMP R0, R4
-    JZ CMD_MATH
-    LDI R4, 50
-    CMP R0, R4
-    JZ CMD_MATH
-    LDI R4, 51
-    CMP R0, R4
-    JZ CMD_MATH
-    LDI R4, 52
-    CMP R0, R4
-    JZ CMD_MATH
-    LDI R4, 53
-    CMP R0, R4
-    JZ CMD_MATH
-    LDI R4, 54
-    CMP R0, R4
-    JZ CMD_MATH
-    LDI R4, 55
-    CMP R0, R4
-    JZ CMD_MATH
-    LDI R4, 56
-    CMP R0, R4
-    JZ CMD_MATH
-    LDI R4, 57
+    ; Check if it's a digit or a minus sign (for Math)
+    LDI R4, 45      ; '-'
     CMP R0, R4
     JZ CMD_MATH
 
-    JMP CMD_ERROR
+    ; Is it '0'-'9'?
+    LDI R10, 0
+    ADD R10, R0
+    LDI R4, 48
+    LDI R11, 0
+    ADD R11, R10
+    SUB R11, R4
+    LDI R4, 10
+    LDI R12, 0
+    ADD R12, R11
+
+    ; Compare R12 (R0 - '0') < 10. Since we don't have JS, we can just do subtraction loop
+    ; or check explicitly. For now, since ATOI handles digits, let's just jump to Math and let ATOI fail if not.
+    JMP CMD_MATH
 
 CMD_CHECK_CLS:
-    ; We matched 'C'. Match 'L' (76).
     LDI R4, 1
     ADD R2, R4
     LDR R0, R2
@@ -311,34 +290,10 @@ CMD_CHECK_CLS_S:
     JMP CMD_ERROR
 CMD_DO_CLS:
     CALL CLEAR_SCREEN
-    ; Don't print newline, CLEAR_SCREEN resets to top.
-    ; So we need to skip the newlines in HANDLE_ENTER...
-    ; actually just returning is fine, prompt will print next line.
-    ; But CLEAR_SCREEN sets cursor to 0x2000.
-    ; If we return, HANDLE_ENTER calls NEWLINE. That's fine (0x2040).
-    ; Wait, we want prompt at 0x2000. Let's fix that.
-    ; Pop return address from stack and just jump back to OS loop?
-    ; Better: Set a flag in RAM if CLS ran?
-    ; Easiest: Pop return address and jump to PRINT_PROMPT.
-    ; Our RET just pops PC. We can't pop manually easily.
-    ; Let's just adjust cursor to 0x1FC0, so NEWLINE makes it 0x2000!
-    ; LDI R1, 0x1F
-    ; LDI R2, 8
-    ; SHL R1, R2
-    ; LDI R2, 0xC0
-    ; ADD R1, R2
-    ; ST 0x2800, R1
-    ; RET
-
-    ; Actually, let's just JMP PRINT_PROMPT and abandon the return!
-    ; No wait, that leaves a return address on the stack.
-    ; We can pop the stack manually!
-    LD R14, 0xFFFF ; SP is at FFFF initially. Wait, no instruction to read SP directly.
-    ; Okay, just clear screen and let it print newline. It's fine for V0.1.
     RET
 
 CMD_CHECK_PRINT:
-    ; Match R (82), I (73), N (78), T (84), Space (32)
+    ; Match P (done), R (82), I (73), N (78), T (84), Space (32)
     LDI R4, 1
     ADD R2, R4
     LDR R0, R2
@@ -406,124 +361,511 @@ PR_LOOP:
     ADD R2, R4
     JMP PR_LOOP
 
-
 CMD_MATH:
-    ; Input is digit + operator + digit. (e.g. 5+3)
-    ; Allow spaces? Let's just assume "5+3" no spaces for simplicity first.
-    ; R2 points to first digit. R0 holds ASCII of first digit.
+    ; Left-to-Right Precedence Math Parser (Accumulator in R12)
+    ; Parse initial Num1
+    CALL ATOI
+    ; R8 has Num1. R9 is 1 if error.
+    LDI R4, 1
+    CMP R9, R4
+    JZ CMD_ERROR
 
-    ; Parse Num 1 -> R7
-    LDI R4, 48
-    LDI R7, 0
-    ADD R7, R0
-    SUB R7, R4      ; R7 = Num 1 (0-9)
+    ; Init Accumulator R12 = Num1
+    LDI R12, 0
+    ADD R12, R8
 
-    ; Get Operator -> R8
+MATH_EXPR_LOOP:
+    ; Skip spaces to find next Operator or End of Line
+    CALL SKIP_SPACES
+    CMP R2, R6
+    JZ MATH_DONE ; End of line, print accumulator
+
+    ; Get Operator -> R13
+    LDR R13, R2
     LDI R4, 1
     ADD R2, R4
-    LDR R8, R2
 
-    ; Get Num 2 -> R9
+    ; Parse next Num
+    CALL ATOI
     LDI R4, 1
-    ADD R2, R4
-    LDR R0, R2
-    LDI R4, 48
-    LDI R9, 0
-    ADD R9, R0
-    SUB R9, R4      ; R9 = Num 2 (0-9)
+    CMP R9, R4
+    JZ CMD_ERROR
 
-    ; Check Operator
-    LDI R4, 43      ; '+'
-    CMP R8, R4
-    JZ CMD_MATH_ADD
+    ; Next Num in R14
+    LDI R14, 0
+    ADD R14, R8
 
-    LDI R4, 45      ; '-'
-    CMP R8, R4
-    JZ CMD_MATH_SUB
+    ; Execute Operator
+    LDI R4, 43 ; '+'
+    CMP R13, R4
+    JZ MATH_ADD
+
+    LDI R4, 45 ; '-'
+    CMP R13, R4
+    JZ MATH_SUB
+
+    LDI R4, 42 ; '*'
+    CMP R13, R4
+    JZ MATH_MUL
+
+    LDI R4, 47 ; '/'
+    CMP R13, R4
+    JZ MATH_DIV
 
     JMP CMD_ERROR
 
-CMD_MATH_ADD:
-    ADD R7, R9      ; R7 = Sum
-    JMP CMD_MATH_PRINT
-
-CMD_MATH_SUB:
-    ; If R9 > R7, result is negative. Our SUB wraps around to FFFF.
-    ; This CPU doesn't have Jump If Carry or Sign.
-    ; But both R7 and R9 are 0-9. We can check which is larger.
-    ; Since R7 and R9 are needed for the result, we copy them.
+MATH_ADD:
+    ; Manual overflow check for R12 + R14.
+    ; Overflow happens if signs of R12 and R14 are same, and result has different sign.
     LDI R10, 0
-    ADD R10, R7
+    ADD R10, R12
     LDI R11, 0
-    ADD R11, R9
+    ADD R11, R14
 
-MATH_SUB_COMPARE:
-    ; If R9 reaches 0 first (or they are equal), result is >= 0
+    ADD R12, R14
+
+    ; Check overflow
+    CALL CHECK_OVERFLOW
+    LDI R4, 1
+    CMP R9, R4
+    JZ OVERFLOW_ERROR
+
+    JMP MATH_EXPR_LOOP
+
+MATH_SUB:
+    ; R12 - R14
+    ; Manual overflow check for subtraction:
+    ; Overflow if signs of R12 and R14 differ, and result has different sign than R12.
+    LDI R10, 0
+    ADD R10, R12
+
+    ; For subtraction overflow check, treating it as R12 + (-R14)
+    ; Invert R14 for the check
+    LDI R11, 0
+    SUB R11, R14
+
+    SUB R12, R14
+
+    CALL CHECK_OVERFLOW
+    LDI R4, 1
+    CMP R9, R4
+    JZ OVERFLOW_ERROR
+
+    JMP MATH_EXPR_LOOP
+
+MATH_MUL:
+    ; R12 * R14
+    MUL R12, R14
+    JMP MATH_EXPR_LOOP
+
+MATH_DIV:
+    ; R12 / R14
+    LDI R4, 0
+    CMP R14, R4
+    JZ DIV_BY_ZERO
+    DIV R12, R14
+    JMP MATH_EXPR_LOOP
+
+MATH_DONE:
+    LDI R8, 0
+    ADD R8, R12
+    CALL ITOA
+    JMP CMD_DONE
+
+OVERFLOW_ERROR:
+    LDI R0, 1
+    ST 0x100C, R0   ; Beep
+
+    LDI R0, 79 ; O
+    CALL PRINT_CHAR
+    LDI R0, 86 ; V
+    CALL PRINT_CHAR
+    LDI R0, 69 ; E
+    CALL PRINT_CHAR
+    LDI R0, 82 ; R
+    CALL PRINT_CHAR
+    LDI R0, 70 ; F
+    CALL PRINT_CHAR
+    LDI R0, 76 ; L
+    CALL PRINT_CHAR
+    LDI R0, 79 ; O
+    CALL PRINT_CHAR
+    LDI R0, 87 ; W
+    CALL PRINT_CHAR
+    LDI R0, 32 ; ' '
+    CALL PRINT_CHAR
+    LDI R0, 69 ; E
+    CALL PRINT_CHAR
+    LDI R0, 82 ; R
+    CALL PRINT_CHAR
+    LDI R0, 82 ; R
+    CALL PRINT_CHAR
+    LDI R0, 79 ; O
+    CALL PRINT_CHAR
+    LDI R0, 82 ; R
+    CALL PRINT_CHAR
+    RET
+
+DIV_BY_ZERO:
+    LDI R0, 1
+    ST 0x100C, R0   ; Beep
+
+    LDI R0, 68 ; D
+    CALL PRINT_CHAR
+    LDI R0, 73 ; I
+    CALL PRINT_CHAR
+    LDI R0, 86 ; V
+    CALL PRINT_CHAR
+    LDI R0, 32 ; ' '
+    CALL PRINT_CHAR
+    LDI R0, 66 ; B
+    CALL PRINT_CHAR
+    LDI R0, 89 ; Y
+    CALL PRINT_CHAR
+    LDI R0, 32 ; ' '
+    CALL PRINT_CHAR
+    LDI R0, 90 ; Z
+    CALL PRINT_CHAR
+    LDI R0, 69 ; E
+    CALL PRINT_CHAR
+    LDI R0, 82 ; R
+    CALL PRINT_CHAR
+    LDI R0, 79 ; O
+    CALL PRINT_CHAR
+    RET
+
+; -----------------------------------
+; Helper: CHECK_OVERFLOW
+; Checks if addition of R10 and R11 resulting in R12 overflowed.
+; If so, sets R9 to 1, else 0.
+; Overflow = (R10 ^ R12) AND (R11 ^ R12) has MSB set.
+; -----------------------------------
+CHECK_OVERFLOW:
+    ; We need to compute: (R10 ^ R12) AND (R11 ^ R12)
+    ; Temp registers: R3, R4
+    LDI R3, 0
+    ADD R3, R10
+    XOR R3, R12     ; R3 = R10 ^ R12
+
+    LDI R4, 0
+    ADD R4, R11
+    XOR R4, R12     ; R4 = R11 ^ R12
+
+    ; We don't have AND. AND = NOT(NOT(R3) OR NOT(R4))
+    LDI R5, 0xFF
+    LDI R15, 8
+    SHL R5, R15
+    LDI R15, 0xFF
+    OR R5, R15      ; R5 = 0xFFFF
+
+    XOR R3, R5      ; NOT R3
+    XOR R4, R5      ; NOT R4
+    OR R3, R4       ; NOT R3 OR NOT R4
+    XOR R3, R5      ; NOT (NOT R3 OR NOT R4) => AND result in R3
+
+    ; Now, does R3 have MSB set?
+    ; Check by shifting right 15 bits.
+    LDI R15, 15
+    SHR R3, R15
+
+    LDI R4, 1
+    CMP R3, R4
+    JZ HAS_OVERFLOW
+
+    LDI R9, 0
+    RET
+
+HAS_OVERFLOW:
+    LDI R9, 1
+    RET
+
+; -----------------------------------
+; Helper: SKIP_SPACES
+; Advances R2 past spaces (ASCII 32). R6 is buffer end.
+; -----------------------------------
+SKIP_SPACES:
+    LD R6, 0x2802
+SKIP_LOOP:
+    CMP R2, R6
+    JZ SKIP_DONE
+    LDR R0, R2
+    LDI R4, 32
+    CMP R0, R4
+    JZ SKIP_INC
+    JMP SKIP_DONE
+SKIP_INC:
+    LDI R4, 1
+    ADD R2, R4
+    JMP SKIP_LOOP
+SKIP_DONE:
+    RET
+
+; -----------------------------------
+; Helper: ATOI (ASCII to 16-bit Integer)
+; Reads from R2 until non-digit.
+; Returns result in R8. Sets R9 to 1 on error (no digits), 0 on success.
+; R2 points to the char after the number.
+; -----------------------------------
+ATOI:
+    CALL SKIP_SPACES
+    LDI R8, 0      ; Result
+    LDI R9, 1      ; Error flag (default to error)
+    LDI R10, 0     ; Negative flag
+    LDI R15, 10    ; Multiplier
+
+    CMP R2, R6
+    JZ ATOI_DONE
+
+    LDR R0, R2
+    LDI R4, 45     ; '-'
+    CMP R0, R4
+    JZ ATOI_NEG
+    JMP ATOI_LOOP
+
+ATOI_NEG:
+    LDI R10, 1     ; Is negative
+    LDI R4, 1
+    ADD R2, R4     ; Consume '-'
+
+ATOI_LOOP:
+    CMP R2, R6
+    JZ ATOI_FINISH
+
+    LDR R0, R2
+
+    ; Is it < '0' (48)?
+    ; To do this without JS/JC, we'd need to subtract from '0'.
+    ; We can just check exactly or assume valid for V0.2.
+    ; Actually, let's assume if it matches '0'-'9' we process it, else we break.
+
+    LDI R4, 48
+    LDI R5, 0
+    ADD R5, R0
+    SUB R5, R4     ; R5 = R0 - '0'
+
+    ; We don't have JS.
+    ; Let's just do equality checks for '0' to '9' to be absolutely safe and within ISA.
+    ; Or we can divide by 10 and if it's 4, it's 40-49.
+
+    LDI R11, 10
+    LDI R4, 0
+    ADD R4, R0
+    DIV R4, R11    ; R4 = R0 / 10
+    LDI R11, 4
+    CMP R4, R11
+    JZ ATOI_IS_DIGIT
+
+    ; If not 40-49, is it 50-57 ('2' to '9')?
+    LDI R11, 5
+    CMP R4, R11
+    JZ ATOI_IS_DIGIT
+    JMP ATOI_FINISH ; Not a digit! Break loop.
+
+ATOI_IS_DIGIT:
+    ; Wait, ASCII '0'-'9' is 48-57.
+    ; 48/10 = 4, 57/10 = 5.
+    ; But '2' to '9' is 50-57, which div 10 is 5.
+    ; But what about 58 (':'), 59 (';')? They are also 50-59!
+    ; Okay, equality checks it is.
+    LDI R4, 48
+    CMP R0, R4
+    JZ ATOI_PROCESS
+    LDI R4, 49
+    CMP R0, R4
+    JZ ATOI_PROCESS
+    LDI R4, 50
+    CMP R0, R4
+    JZ ATOI_PROCESS
+    LDI R4, 51
+    CMP R0, R4
+    JZ ATOI_PROCESS
+    LDI R4, 52
+    CMP R0, R4
+    JZ ATOI_PROCESS
+    LDI R4, 53
+    CMP R0, R4
+    JZ ATOI_PROCESS
+    LDI R4, 54
+    CMP R0, R4
+    JZ ATOI_PROCESS
+    LDI R4, 55
+    CMP R0, R4
+    JZ ATOI_PROCESS
+    LDI R4, 56
+    CMP R0, R4
+    JZ ATOI_PROCESS
+    LDI R4, 57
+    CMP R0, R4
+    JZ ATOI_PROCESS
+
+    JMP ATOI_FINISH ; Not a digit.
+
+ATOI_PROCESS:
+    ; Valid digit! Clear error flag.
+    LDI R9, 0
+
+    ; R8 = R8 * 10
+    MUL R8, R15
+
+    ; R5 = R0 - 48
+    LDI R5, 0
+    ADD R5, R0
+    LDI R4, 48
+    SUB R5, R4
+
+    ; R8 = R8 + R5
+    ADD R8, R5
+
+    LDI R4, 1
+    ADD R2, R4
+    JMP ATOI_LOOP
+
+ATOI_FINISH:
+    ; Apply negative if needed
+    LDI R4, 1
+    CMP R10, R4
+    JZ ATOI_APPLY_NEG
+    JMP ATOI_DONE
+
+ATOI_APPLY_NEG:
+    ; R8 = -R8
+    ; To do this without a NEG instruction, we can do 0 - R8
+    LDI R4, 0
+    SUB R4, R8
+    LDI R8, 0
+    ADD R8, R4
+
+ATOI_DONE:
+    RET
+
+; -----------------------------------
+; Helper: ITOA (16-bit Integer to ASCII)
+; Prints R8 to VRAM.
+; -----------------------------------
+ITOA:
+    ; Check if negative. If R8 > 0x7FFF, it's negative.
+    ; But we don't have JS/JC.
+    ; Let's use division.
+    ; R8 is signed 16-bit. If R8 is negative, its highest bit is 1.
+    ; We can shift right 15 times and check if it's 1.
+    LDI R4, 0
+    ADD R4, R8
+    LDI R5, 15
+    SHR R4, R5     ; R4 is now 1 if negative, 0 if positive
+
+    LDI R5, 1
+    CMP R4, R5
+    JZ ITOA_NEG
+    JMP ITOA_POS
+
+ITOA_NEG:
+    ; It's negative. Print '-'.
+    LDI R0, 45
+
+    ; Save registers
+    LDI R10, 0
+    ADD R10, R8
+    CALL PRINT_CHAR
+    LDI R8, 0
+    ADD R8, R10
+
+    ; Abs(R8) -> R8 = 0 - R8
+    LDI R4, 0
+    SUB R4, R8
+    LDI R8, 0
+    ADD R8, R4
+
+ITOA_POS:
+    ; Print positive number in R8.
+    ; Since we don't have a stack pointer we can easily push/pop dynamically to,
+    ; we will extract digits backwards into a RAM buffer at 0x2A00.
+    LDI R10, 0x2A
+    LDI R4, 8
+    SHL R10, R4    ; R10 = 0x2A00 (Buffer start)
+
+    LDI R11, 0     ; Digit count
+    LDI R12, 10    ; Divisor
+
+    ; If R8 == 0, just print '0'
+    LDI R4, 0
+    CMP R8, R4
+    JZ ITOA_ZERO
+
+ITOA_EXTRACT_LOOP:
+    LDI R4, 0
+    CMP R8, R4
+    JZ ITOA_PRINT_LOOP
+
+    ; R4 = R8 / 10
+    LDI R4, 0
+    ADD R4, R8
+    DIV R4, R12
+
+    ; R5 = R4 * 10
+    LDI R5, 0
+    ADD R5, R4
+    MUL R5, R12
+
+    ; Digit = R8 - R5
+    LDI R13, 0
+    ADD R13, R8
+    SUB R13, R5
+
+    ; Add '0' (48)
+    LDI R5, 48
+    ADD R13, R5
+
+    ; Store digit in buffer (at R10 + R11)
+    LDI R14, 0
+    ADD R14, R10
+    ADD R14, R11
+    STR R14, R13
+
+    LDI R5, 1
+    ADD R11, R5
+
+    ; R8 = R8 / 10
+    LDI R8, 0
+    ADD R8, R4
+
+    JMP ITOA_EXTRACT_LOOP
+
+ITOA_PRINT_LOOP:
+    ; We have R11 digits. We need to print them backwards.
     LDI R4, 0
     CMP R11, R4
-    JZ MATH_SUB_POSITIVE
+    JZ ITOA_DONE
 
-    ; If R7 reaches 0 first, result is negative
-    CMP R10, R4
-    JZ MATH_SUB_NEGATIVE
+    LDI R5, 1
+    SUB R11, R5
 
-    ; Decrement both and repeat
-    LDI R4, 1
-    SUB R10, R4
-    SUB R11, R4
-    JMP MATH_SUB_COMPARE
+    LDI R14, 0
+    ADD R14, R10
+    ADD R14, R11
 
-MATH_SUB_POSITIVE:
-    SUB R7, R9      ; R7 = R7 - R9
-    JMP CMD_MATH_PRINT
+    LDR R0, R14
 
-MATH_SUB_NEGATIVE:
-    ; Result is negative. Print '-' sign first.
-    LDI R0, 45      ; '-'
-    CALL PRINT_CHAR
-
-    ; Calculate absolute difference: R9 - R7
-    SUB R9, R7
-
-    ; Move result to R7 for printing
-    LDI R7, 0
-    ADD R7, R9
-    JMP CMD_MATH_PRINT
-
-CMD_MATH_PRINT:
-    ; Wait, sum could be 10-18.
-    ; Our custom ISA DOES have MUL and DIV!
-    ; R10 = R7 / 10
-    LDI R11, 10
-    LDI R10, 0
-    ADD R10, R7
-    DIV R10, R11    ; R10 = tens digit
-
+    ; Save R10, R11 before CALL PRINT_CHAR
     LDI R4, 0
-    CMP R10, R4
-    JZ MATH_PRINT_ONES  ; No tens digit
+    ADD R4, R10
+    LDI R5, 0
+    ADD R5, R11
 
-    ; Print tens digit
-    LDI R0, 0
-    ADD R0, R10
-    LDI R4, 48
-    ADD R0, R4
-
-    ; Save R7, R10, R11 (PRINT_CHAR clobbers R1, R2, R3)
     CALL PRINT_CHAR
 
-    ; Ones digit = R7 - (R10 * 10)
-    ; Since R10 and R11 are preserved (PRINT_CHAR only uses R1, R2, R3),
-    ; we can safely use them again.
-    MUL R10, R11
-    SUB R7, R10
+    LDI R10, 0
+    ADD R10, R4
+    LDI R11, 0
+    ADD R11, R5
 
-MATH_PRINT_ONES:
-    LDI R0, 0
-    ADD R0, R7
-    LDI R4, 48
-    ADD R0, R4
+    JMP ITOA_PRINT_LOOP
+
+ITOA_ZERO:
+    LDI R0, 48
     CALL PRINT_CHAR
+    RET
+
+ITOA_DONE:
     RET
 
 BEEP_ERROR:
