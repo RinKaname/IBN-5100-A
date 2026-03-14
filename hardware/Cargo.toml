@@ -6,4 +6,3 @@ edition = "2024"
 [dependencies]
 bitflags = "2.11.0"
 minifb = "0.28.0"
-rodio = { version = "0.17.1", features = ["default"] }

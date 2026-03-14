@@ -1,16 +1,21 @@
-; A-BASIC V0.3 for IBN-5100-A
+; A-BASIC V0.4 for IBN-5100-A
 ; -----------------------------------
 ; VRAM Address: 0x2000 to 0x23FF
 ; Cursor Position RAM: 0x2800
 ; Input Buffer RAM: 0x2900 - 0x293F (64 chars)
 ; Input Buffer Cursor RAM: 0x2802
+; Variables A-Z: 0x2B00 - 0x2B33 (52 bytes)
 ; Temp Int Buffer: 0x2A00 - 0x2A0F (16 bytes for ITOA)
+; Program Free Memory Pointer: 0x2808
+; Program Start Pointer: 0x280A
+; Run Mode Flag: 0x280C (0 = Input, 1 = Running)
+; Run Next Line Pointer: 0x280E
 
 START:
     ; Initialize System
     CALL CLEAR_SCREEN
 
-    ; Initialize Variables A-Z (0x2B00 to 0x2B33) to 0
+    ; Initialize Variables A-Z to 0
     LDI R1, 0x2B
     LDI R2, 8
     SHL R1, R2      ; R1 = 0x2B00
@@ -18,7 +23,7 @@ START:
     LDI R2, 0x2B
     LDI R3, 8
     SHL R2, R3
-    LDI R3, 52      ; 26 variables * 2 bytes each
+    LDI R3, 52
     ADD R2, R3      ; R2 = 0x2B34
 
     LDI R0, 0
@@ -31,7 +36,38 @@ INIT_VARS_LOOP:
     JMP INIT_VARS_LOOP
 INIT_VARS_DONE:
 
-    ; Print "A-BASIC V0.3"
+    ; Init Program Pointers
+    LDI R1, 0x30
+    LDI R2, 8
+    SHL R1, R2      ; R1 = 0x3000
+
+    ; Store High Byte (0x30)
+    LDI R2, 0x30
+    LDI R4, 0x28
+    LDI R5, 8
+    SHL R4, R5
+    LDI R5, 8
+    ADD R4, R5      ; R4 = 0x2808
+    STR R4, R2
+    LDI R2, 0x00
+    LDI R5, 1
+    ADD R4, R5      ; R4 = 0x2809
+    STR R4, R2  ; Free Memory Pointer = 0x3000
+
+    ; Program Start Pointer = 0x0000 (Empty)
+    LDI R2, 0
+    LDI R5, 1
+    ADD R4, R5      ; R4 = 0x280A
+    STR R4, R2
+    LDI R5, 1
+    ADD R4, R5      ; R4 = 0x280B
+    STR R4, R2
+
+    ; Run Mode Flag = 0
+    LDI R2, 0
+    ST 0x280C, R2
+
+    ; Print "A-BASIC V0.4"
     LDI R0, 65 ; 'A'
     CALL PRINT_CHAR
     LDI R0, 45 ; '-'
@@ -54,7 +90,7 @@ INIT_VARS_DONE:
     CALL PRINT_CHAR
     LDI R0, 46 ; '.'
     CALL PRINT_CHAR
-    LDI R0, 51 ; '3'
+    LDI R0, 52 ; '4'
     CALL PRINT_CHAR
 
     CALL NEWLINE
@@ -73,6 +109,12 @@ PRINT_PROMPT:
     ST 0x2802, R0   ; Store Buffer Cursor Address
 
 OS_LOOP:
+    ; Check if running a program
+    LD R0, 0x280C
+    LDI R1, 1
+    CMP R0, R1
+    JZ RUN_NEXT_LINE
+
     ; Poll Keyboard
     LD R0, 0x1002
     LDI R1, 0
@@ -93,15 +135,15 @@ OS_LOOP:
     JZ HANDLE_ENTER
 
     ; Normal Char
-    ; 1. Check if buffer is full (max 64 chars)
+    ; 1. Check if buffer is full
     LD R1, 0x2802
     LDI R2, 0x29
     LDI R3, 8
     SHL R2, R3
     LDI R3, 63
-    ADD R2, R3      ; Max buffer addr = 0x293F
+    ADD R2, R3
     CMP R1, R2
-    JZ OS_LOOP      ; If full, ignore key
+    JZ OS_LOOP
 
     ; 2. Store in buffer
     STR R1, R0
@@ -116,163 +158,148 @@ OS_LOOP:
     JMP OS_LOOP
 
 HANDLE_BACKSPACE:
-    ; Check if buffer is empty
     LD R1, 0x2802
     LDI R2, 0x29
     LDI R3, 8
-    SHL R2, R3      ; R2 = 0x2900
+    SHL R2, R3
     CMP R1, R2
-    JZ BEEP_ERROR   ; Empty, do nothing but beep!
+    JZ BEEP_ERROR
 
-    ; Move buffer cursor back
     LDI R2, 1
     SUB R1, R2
-    ST 0x2802, R1   ; Save buffer cursor
+    ST 0x2802, R1
 
-    ; Move screen cursor back
     LD R1, 0x2800
     SUB R1, R2
 
-    ; Erase char from screen
     LDI R0, 32
     STR R1, R0
-    ST 0x2800, R1   ; Save screen cursor
+    ST 0x2800, R1
     JMP OS_LOOP
 
 HANDLE_ENTER:
     CALL NEWLINE
     CALL PARSE_COMMAND
+
+    ; Check if we started a RUN command (Mode = 1). If so, don't print prompt.
+    LD R0, 0x280C
+    LDI R1, 1
+    CMP R0, R1
+    JZ OS_LOOP
+
     CALL NEWLINE
     JMP PRINT_PROMPT
 
-; -----------------------------------
-; Subroutines
-; -----------------------------------
+RUN_NEXT_LINE:
+    ; Read Run Next Line Pointer from 0x280E
+    ; We must use LD manually because it's an indirect 16-bit address inside RAM
+    LD R4, 0x280E
 
-PRINT_CHAR:
-    ; Prints char in R0 to VRAM
-    LD R1, 0x2800
-    STR R1, R0
-    LDI R2, 1
-    ADD R1, R2
+    LDI R0, 0
+    CMP R4, R0
+    JZ RUN_FINISH   ; Pointer is NULL, program is done
 
-    ; Check bounds
-    LDI R2, 0x24
-    LDI R3, 8
-    SHL R2, R3      ; 0x2400
-    CMP R1, R2
-    JZ PC_WRAP
+    ; A line is: [Line# High] [Line# Low] [NextPtr High] [NextPtr Low] [String...] [Null]
 
-PC_SAVE:
-    ST 0x2800, R1
-    RET
+    ; 1. Update Next Line Pointer
+    LDI R5, 2
+    ADD R4, R5      ; Move to NextPtr High
+    LDR R6, R4
 
-PC_WRAP:
-    ; Scroll not implemented yet, just wrap to top for now
-    LDI R1, 0x20
-    LDI R3, 8
-    SHL R1, R3      ; 0x2000
-    JMP PC_SAVE
+    LDI R15, 0x28
+    LDI R10, 8
+    SHL R15, R10
+    LDI R10, 14
+    ADD R15, R10    ; R15 = 0x280E
+    STR R15, R6     ; Store NextPtr High
 
-NEWLINE:
-    LD R1, 0x2800
-NL_LOOP:
-    LDI R2, 1
-    ADD R1, R2      ; cursor++
+    LDI R5, 1
+    ADD R4, R5
+    LDR R6, R4
+    LDI R10, 1
+    ADD R15, R10    ; R15 = 0x280F
+    STR R15, R6     ; Store NextPtr Low
 
-    ; cursor & 0x3F == 0?
-    LDI R2, 0x3F
-    LDI R3, 0
-    ADD R3, R1
+    ; 2. Copy String to Input Buffer (0x2900)
+    LDI R5, 1
+    ADD R4, R5      ; Move to start of String
 
-    ; SIMULATE AND
-    LDI R4, 0xFF
-    LDI R5, 8
-    SHL R4, R5
-    LDI R5, 0xFF
-    OR R4, R5
-    XOR R3, R4
-    XOR R2, R4
-    OR R3, R2
-    XOR R3, R4
+    LDI R7, 0x29
+    LDI R8, 8
+    SHL R7, R8      ; R7 = 0x2900 (Buffer start)
 
-    LDI R4, 0
-    CMP R3, R4
-    JZ NL_DONE
-    JMP NL_LOOP
+RUN_COPY_LOOP:
+    LDR R0, R4
+    LDI R1, 0
+    CMP R0, R1
+    JZ RUN_EXECUTE  ; Hit Null terminator
 
-NL_DONE:
-    ; Check bounds
-    LDI R2, 0x24
-    LDI R3, 8
-    SHL R2, R3
-    CMP R1, R2
-    JZ NL_WRAP
-    ST 0x2800, R1
-    RET
+    STR R7, R0      ; Write to buffer
+    LDI R1, 1
+    ADD R4, R1
+    ADD R7, R1
+    JMP RUN_COPY_LOOP
 
-NL_WRAP:
-    LDI R1, 0x20
-    LDI R3, 8
-    SHL R1, R3
-    ST 0x2800, R1
-    RET
+RUN_EXECUTE:
+    ST 0x2802, R7   ; Set Buffer End Cursor
+    CALL PARSE_COMMAND
+    CALL NEWLINE
+    JMP OS_LOOP
 
-CLEAR_SCREEN:
-    LDI R1, 0x20
-    LDI R2, 8
-    SHL R1, R2      ; R1 = 0x2000 (Start VRAM)
-
-    LDI R2, 0x24
-    LDI R3, 8
-    SHL R2, R3      ; R2 = 0x2400 (End VRAM)
-
-    LDI R0, 32      ; Space
-CS_LOOP:
-    STR R1, R0
-    LDI R3, 1
-    ADD R1, R3
-    CMP R1, R2
-    JZ CS_DONE
-    JMP CS_LOOP
-CS_DONE:
-    LDI R1, 0x20
-    LDI R2, 8
-    SHL R1, R2
-    ST 0x2800, R1   ; Reset cursor to 0x2000
-    RET
+RUN_FINISH:
+    ; Stop running
+    LDI R0, 0
+    ST 0x280C, R0
+    JMP PRINT_PROMPT
 
 
 ; -----------------------------------
 ; Command Parser
 ; -----------------------------------
 PARSE_COMMAND:
-    ; Check if buffer is empty
     LD R1, 0x2802
     LDI R2, 0x29
     LDI R3, 8
     SHL R2, R3      ; R2 = 0x2900
     CMP R1, R2
-    JZ CMD_DONE     ; Empty line, just return
+    JZ CMD_DONE     ; Empty line
 
-    ; Skip Spaces
+    LD R6, 0x2802   ; R6 = Buffer End
+
     CALL SKIP_SPACES
     CMP R2, R6
     JZ CMD_DONE
+
+    ; Is the first char a digit? If so, it's a Line Number entry!
+    LDR R0, R2
+    LDI R4, 48
+    LDI R5, 0
+    ADD R5, R0
+    SUB R5, R4      ; R5 = R0 - '0'
+    LDI R11, 10
+    LDI R3, 0
+    ADD R3, R5
+    DIV R3, R11     ; R3 = (R0 - '0') / 10
+    LDI R4, 0
+    CMP R3, R4
+    JZ CMD_INSERT_LINE
+
+    ; Check for LIST
+    LDI R4, 76      ; 'L'
+    CMP R0, R4
+    JZ CMD_CHECK_LIST_LET ; Could be LIST or LET
+
+    ; Check for RUN
+    LDI R4, 82      ; 'R'
+    CMP R0, R4
+    JZ CMD_CHECK_RUN
 
     ; Set Context to 0 (PRINT/MATH mode)
     LDI R0, 0
     ST 0x2806, R0
 
-    ; Load first char
-    LDR R0, R2
-
-    ; Check for LET
-    LDI R4, 76      ; 'L'
-    CMP R0, R4
-    JZ CMD_CHECK_LET
-
     ; Check for CLS
+    LDR R0, R2
     LDI R4, 67      ; 'C'
     CMP R0, R4
     JZ CMD_CHECK_CLS
@@ -282,23 +309,281 @@ PARSE_COMMAND:
     CMP R0, R4
     JZ CMD_CHECK_PRINT
 
-    ; Check if it's a digit or a minus sign (for Math)
-    LDI R4, 45      ; '-'
-    CMP R0, R4
-    JZ CMD_MATH
-
-    ; Is it 'A'-'Z'?
-    ; ATOI now handles A-Z, so we can just jump to MATH.
+    ; Math Evaluation
     JMP CMD_MATH
 
-CMD_CHECK_LET:
+CMD_CHECK_LIST_LET:
+    ; Next char is 'I' (LIST) or 'E' (LET)
     LDI R4, 1
     ADD R2, R4
     LDR R0, R2
-    LDI R5, 69      ; 'E'
-    CMP R0, R5
+    LDI R4, 73      ; 'I'
+    CMP R0, R4
+    JZ CMD_CHECK_LIST_S
+
+    LDI R4, 69      ; 'E'
+    CMP R0, R4
     JZ CMD_CHECK_LET_T
+
     JMP CMD_ERROR
+
+CMD_CHECK_LIST_S:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 83      ; 'S'
+    CMP R0, R5
+    JZ CMD_CHECK_LIST_T
+    JMP CMD_ERROR
+CMD_CHECK_LIST_T:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 84      ; 'T'
+    CMP R0, R5
+    JZ CMD_DO_LIST
+    JMP CMD_ERROR
+
+CMD_DO_LIST:
+    ; Read Program Start Pointer
+    LD R14, 0x280A
+
+LIST_LOOP:
+    LDI R0, 0
+    CMP R14, R0
+    JZ CMD_DONE     ; Reached end of list
+
+    ; 1. Print Line Number
+    LDR R8, R14
+    LDI R15, 8
+    SHL R8, R15
+    LDI R15, 1
+    ADD R14, R15
+    LDR R15, R14
+    OR R8, R15      ; R8 = Line Number
+
+    CALL ITOA
+    LDI R0, 32      ; Space
+    CALL PRINT_CHAR
+
+    ; 2. Read Next Pointer (to R13)
+    LDI R15, 1
+    ADD R14, R15
+    LDR R13, R14
+    LDI R15, 8
+    SHL R13, R15
+    LDI R15, 1
+    ADD R14, R15
+    LDR R15, R14
+    OR R13, R15     ; R13 = Next Node Address
+
+    ; 3. Print String
+    LDI R15, 1
+    ADD R14, R15    ; R14 = String Start
+LIST_STR_LOOP:
+    LDR R0, R14
+    LDI R15, 0
+    CMP R0, R15
+    JZ LIST_NEXT_NODE
+    CALL PRINT_CHAR
+    LDI R15, 1
+    ADD R14, R15
+    JMP LIST_STR_LOOP
+
+LIST_NEXT_NODE:
+    CALL NEWLINE
+    LDI R14, 0
+    ADD R14, R13    ; Move to next node
+    JMP LIST_LOOP
+
+CMD_CHECK_RUN:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 85      ; 'U'
+    CMP R0, R5
+    JZ CMD_CHECK_RUN_N
+    JMP CMD_ERROR
+CMD_CHECK_RUN_N:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 78      ; 'N'
+    CMP R0, R5
+    JZ CMD_DO_RUN
+    JMP CMD_ERROR
+
+CMD_DO_RUN:
+    ; Read Program Start Pointer
+    LD R4, 0x280A
+
+    ; If start is 0, nothing to run
+    LDI R0, 0
+    CMP R4, R0
+    JZ CMD_DONE
+
+    ; Set Run Next Line Pointer to Start Pointer
+    LD R4, 0x280A
+
+    ; Our CPU does not have register indirect store for 16 bit easily.
+    ST 0x280E, R4
+
+    ; Set Run Mode Flag
+    LDI R4, 1
+    ST 0x280C, R4
+    RET ; Return to OS_LOOP which will jump to RUN_NEXT_LINE
+
+CMD_INSERT_LINE:
+    ; Parses a line number and inserts it.
+    ; For V0.4, we just APPEND to the end. No sorting/replacing yet.
+    CALL ATOI
+    LDI R4, 1
+    CMP R9, R4
+    JZ CMD_ERROR
+
+    ; R8 has Line Number. Save to R10.
+    LDI R10, 0
+    ADD R10, R8
+
+    ; Skip spaces to start of string
+    CALL SKIP_SPACES
+
+    ; If R2 == R6, it's just a number. Ignore for now.
+    CMP R2, R6
+    JZ CMD_DONE
+
+    ; Get Free Memory Address
+    LD R14, 0x2808
+
+    ; Save original Free Address in R13 (for list linking)
+    LDI R13, 0
+    ADD R13, R14
+
+    ; 1. Write Line Number (High Byte)
+    LDI R15, 0
+    ADD R15, R10
+    LDI R4, 8
+    SHR R15, R4
+    STR R14, R15
+
+    ; Write Line Number (Low Byte)
+    LDI R4, 1
+    ADD R14, R4
+    STR R14, R10
+
+    ; 2. Write Next Pointer (0x0000)
+    LDI R4, 1
+    ADD R14, R4
+    LDI R15, 0
+    STR R14, R15    ; High
+    LDI R4, 1
+    ADD R14, R4
+    STR R14, R15    ; Low
+
+    ; 3. Copy String
+    LDI R4, 1
+    ADD R14, R4
+INSERT_COPY_LOOP:
+    CMP R2, R6
+    JZ INSERT_COPY_DONE
+    LDR R0, R2
+    STR R14, R0
+    LDI R4, 1
+    ADD R2, R4
+    ADD R14, R4
+    JMP INSERT_COPY_LOOP
+
+INSERT_COPY_DONE:
+    LDI R0, 0
+    STR R14, R0     ; Null terminate
+    LDI R4, 1
+    ADD R14, R4
+
+    ; 4. Update Free Memory Pointer
+    LDI R15, 0
+    ADD R15, R14
+    LDI R4, 8
+    SHR R15, R4
+
+    LDI R11, 0x28
+    LDI R12, 8
+    SHL R11, R12
+    LDI R12, 8
+    ADD R11, R12    ; R11 = 0x2808
+    STR R11, R15    ; High
+
+    LDI R12, 1
+    ADD R11, R12    ; R11 = 0x2809
+    STR R11, R14    ; Low
+
+    ; 5. Link it! Traverse to end of list and update Next Pointer.
+    ; Read Program Start Pointer
+    LD R4, 0x280A
+
+    LDI R0, 0
+    CMP R4, R0
+    JZ INSERT_FIRST_NODE
+
+INSERT_FIND_END:
+    ; R4 is current node. R5 will hold Next Pointer.
+    LDI R5, 0
+    ADD R5, R4
+    LDI R15, 2
+    ADD R5, R15     ; R5 is address of NextPtr High
+
+    LDR R11, R5     ; High
+    LDI R15, 8
+    SHL R11, R15
+    LDI R15, 1
+    ADD R5, R15
+    LDR R15, R5     ; Low
+    OR R11, R15     ; R11 is actual NextPtr address
+
+    LDI R0, 0
+    CMP R11, R0
+    JZ INSERT_AT_END
+
+    LDI R4, 0
+    ADD R4, R11     ; Move to next node
+    JMP INSERT_FIND_END
+
+INSERT_AT_END:
+    ; We are at the last node. Its NextPtr fields are at R5-1 and R5.
+    ; Wait, R5 is address of NextPtr Low. R5-1 is High.
+    LDI R15, 1
+    SUB R5, R15     ; R5 = address of NextPtr High
+
+    ; Write R13 (New Node Address) to here.
+    LDI R11, 0
+    ADD R11, R13
+    LDI R15, 8
+    SHR R11, R15
+    STR R5, R11     ; High
+
+    LDI R15, 1
+    ADD R5, R15
+    STR R5, R13     ; Low
+    RET
+
+INSERT_FIRST_NODE:
+    ; Set Program Start Pointer to R13
+    LDI R15, 0
+    ADD R15, R13
+    LDI R4, 8
+    SHR R15, R4
+
+    LDI R11, 0x28
+    LDI R12, 8
+    SHL R11, R12
+    LDI R12, 10
+    ADD R11, R12    ; R11 = 0x280A
+    STR R11, R15    ; High
+
+    LDI R12, 1
+    ADD R11, R12    ; R11 = 0x280B
+    STR R11, R13    ; Low
+    RET
+
 CMD_CHECK_LET_T:
     LDI R4, 1
     ADD R2, R4
@@ -633,6 +918,10 @@ OVERFLOW_ERROR:
     CALL PRINT_CHAR
     LDI R0, 82 ; R
     CALL PRINT_CHAR
+
+    ; Halts RUN mode on error
+    LDI R0, 0
+    ST 0x280C, R0
     RET
 
 DIV_BY_ZERO:
@@ -661,6 +950,10 @@ DIV_BY_ZERO:
     CALL PRINT_CHAR
     LDI R0, 79 ; O
     CALL PRINT_CHAR
+
+    ; Halts RUN mode on error
+    LDI R0, 0
+    ST 0x280C, R0
     RET
 
 ; -----------------------------------
@@ -1034,6 +1327,10 @@ ITOA_DONE:
 BEEP_ERROR:
     LDI R0, 1
     ST 0x100C, R0   ; Write 1 to Speaker Register
+
+    ; Halt RUN mode on error
+    LDI R0, 0
+    ST 0x280C, R0
     JMP OS_LOOP
 
 CMD_ERROR:
@@ -1064,7 +1361,108 @@ CMD_ERROR:
     CALL PRINT_CHAR
     LDI R0, 82 ; R
     CALL PRINT_CHAR
+
+    ; Halts RUN mode on error
+    LDI R0, 0
+    ST 0x280C, R0
     RET
 
 CMD_DONE:
+    RET
+
+; -----------------------------------
+; Subroutines
+; -----------------------------------
+
+PRINT_CHAR:
+    ; Prints char in R0 to VRAM
+    LD R1, 0x2800
+    STR R1, R0
+    LDI R2, 1
+    ADD R1, R2
+
+    ; Check bounds
+    LDI R2, 0x24
+    LDI R3, 8
+    SHL R2, R3      ; 0x2400
+    CMP R1, R2
+    JZ PC_WRAP
+
+PC_SAVE:
+    ST 0x2800, R1
+    RET
+
+PC_WRAP:
+    ; Scroll not implemented yet, just wrap to top for now
+    LDI R1, 0x20
+    LDI R3, 8
+    SHL R1, R3      ; 0x2000
+    JMP PC_SAVE
+
+NEWLINE:
+    LD R1, 0x2800
+NL_LOOP:
+    LDI R2, 1
+    ADD R1, R2      ; cursor++
+
+    ; cursor & 0x3F == 0?
+    LDI R2, 0x3F
+    LDI R3, 0
+    ADD R3, R1
+
+    ; SIMULATE AND
+    LDI R4, 0xFF
+    LDI R5, 8
+    SHL R4, R5
+    LDI R5, 0xFF
+    OR R4, R5
+    XOR R3, R4
+    XOR R2, R4
+    OR R3, R2
+    XOR R3, R4
+
+    LDI R4, 0
+    CMP R3, R4
+    JZ NL_DONE
+    JMP NL_LOOP
+
+NL_DONE:
+    ; Check bounds
+    LDI R2, 0x24
+    LDI R3, 8
+    SHL R2, R3
+    CMP R1, R2
+    JZ NL_WRAP
+    ST 0x2800, R1
+    RET
+
+NL_WRAP:
+    LDI R1, 0x20
+    LDI R3, 8
+    SHL R1, R3
+    ST 0x2800, R1
+    RET
+
+CLEAR_SCREEN:
+    LDI R1, 0x20
+    LDI R2, 8
+    SHL R1, R2      ; R1 = 0x2000 (Start VRAM)
+
+    LDI R2, 0x24
+    LDI R3, 8
+    SHL R2, R3      ; R2 = 0x2400 (End VRAM)
+
+    LDI R0, 32      ; Space
+CS_LOOP:
+    STR R1, R0
+    LDI R3, 1
+    ADD R1, R3
+    CMP R1, R2
+    JZ CS_DONE
+    JMP CS_LOOP
+CS_DONE:
+    LDI R1, 0x20
+    LDI R2, 8
+    SHL R1, R2
+    ST 0x2800, R1   ; Reset cursor to 0x2000
     RET
