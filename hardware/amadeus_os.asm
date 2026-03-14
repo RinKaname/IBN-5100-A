@@ -353,6 +353,10 @@ LIST_LOOP:
     CMP R14, R0
     JZ CMD_DONE     ; Reached end of list
 
+    ; Save R14 (Current Node Pointer) to R6 before ITOA destroys it!
+    LDI R6, 0
+    ADD R6, R14
+
     ; 1. Print Line Number
     LDR R8, R14
     LDI R15, 8
@@ -366,20 +370,25 @@ LIST_LOOP:
     LDI R0, 32      ; Space
     CALL PRINT_CHAR
 
+    ; Restore R14 from R6
+    LDI R14, 0
+    ADD R14, R6
+
     ; 2. Read Next Pointer (to R13)
-    LDI R15, 1
-    ADD R14, R15
+    ; Node is at R14. Offset 2 is NextPtr High, Offset 3 is NextPtr Low.
+    LDI R15, 2
+    ADD R14, R15    ; R14 = Node + 2
     LDR R13, R14
     LDI R15, 8
     SHL R13, R15
     LDI R15, 1
-    ADD R14, R15
+    ADD R14, R15    ; R14 = Node + 3
     LDR R15, R14
     OR R13, R15     ; R13 = Next Node Address
 
     ; 3. Print String
     LDI R15, 1
-    ADD R14, R15    ; R14 = String Start
+    ADD R14, R15    ; R14 = Node + 4 (String Start)
 LIST_STR_LOOP:
     LDR R0, R14
     LDI R15, 0
