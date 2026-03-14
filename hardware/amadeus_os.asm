@@ -771,12 +771,12 @@ ATOI_LOOP:
 
     ; If R0 < 65, R5 underflowed (large positive number)
     LDI R11, 26    ; 26 letters
-    LDI R12, 0
-    ADD R12, R5
-    DIV R12, R11   ; R12 = R5 / 26
+    LDI R3, 0
+    ADD R3, R5
+    DIV R3, R11   ; R3 = R5 / 26
 
     LDI R4, 0
-    CMP R12, R4
+    CMP R3, R4
     JZ ATOI_IS_VARIABLE
 
     ; Not a variable, must be a digit
@@ -785,12 +785,12 @@ ATOI_LOOP:
 ATOI_IS_VARIABLE:
     ; It's A-Z. R5 contains the index (0-25).
     ; Address = 0x2B00 + (R5 * 2)
-    LDI R12, 2
-    MUL R5, R12    ; Offset in bytes
+    LDI R3, 2
+    MUL R5, R3    ; Offset in bytes
 
     LDI R4, 0x2B
-    LDI R12, 8
-    SHL R4, R12    ; R4 = 0x2B00
+    LDI R3, 8
+    SHL R4, R3    ; R4 = 0x2B00
     ADD R4, R5     ; R4 = Address of variable
 
     ; Load 16-bit value from memory
@@ -800,14 +800,14 @@ ATOI_IS_VARIABLE:
 
     ; Read High Byte
     LDR R8, R4
-    LDI R12, 8
-    SHL R8, R12
+    LDI R3, 8
+    SHL R8, R3
 
     ; Read Low Byte
-    LDI R12, 1
-    ADD R4, R12
-    LDR R12, R4
-    OR R8, R12
+    LDI R3, 1
+    ADD R4, R3
+    LDR R3, R4
+    OR R8, R3
 
     ; Clear error flag
     LDI R9, 0
