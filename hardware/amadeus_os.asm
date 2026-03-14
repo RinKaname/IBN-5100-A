@@ -327,22 +327,22 @@ CMD_DO_LET:
     SUB R5, R4     ; R5 = R0 - 65
 
     LDI R11, 26
-    LDI R12, 0
-    ADD R12, R5
-    DIV R12, R11
+    LDI R3, 0
+    ADD R3, R5
+    DIV R3, R11
 
     LDI R4, 0
-    CMP R12, R4
+    CMP R3, R4
     JZ LET_VAR_OK
     JMP CMD_ERROR
 
 LET_VAR_OK:
     ; It's A-Z. Calculate target address: 0x2B00 + R5 * 2
-    LDI R12, 2
-    MUL R5, R12
+    LDI R3, 2
+    MUL R5, R3
     LDI R4, 0x2B
-    LDI R12, 8
-    SHL R4, R12
+    LDI R3, 8
+    SHL R4, R3
     ADD R4, R5
 
     ; Store target address in 0x2804
