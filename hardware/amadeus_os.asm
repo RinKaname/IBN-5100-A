@@ -1,4 +1,4 @@
-; A-BASIC V0.4 for IBN-5100-A
+; A-BASIC V0.5 for IBN-5100-A
 ; -----------------------------------
 ; VRAM Address: 0x2000 to 0x23FF
 ; Cursor Position RAM: 0x2800
@@ -67,7 +67,7 @@ INIT_VARS_DONE:
     LDI R2, 0
     ST 0x280C, R2
 
-    ; Print "A-BASIC V0.4"
+    ; Print "A-BASIC V0.5"
     LDI R0, 65 ; 'A'
     CALL PRINT_CHAR
     LDI R0, 45 ; '-'
@@ -90,7 +90,7 @@ INIT_VARS_DONE:
     CALL PRINT_CHAR
     LDI R0, 46 ; '.'
     CALL PRINT_CHAR
-    LDI R0, 52 ; '4'
+    LDI R0, 53 ; '5'
     CALL PRINT_CHAR
 
     CALL NEWLINE
@@ -114,6 +114,8 @@ OS_LOOP:
     LDI R1, 1
     CMP R0, R1
     JZ RUN_NEXT_LINE
+
+    ; If Run Mode == 2 (Input Wait), don't jump to RUN_NEXT_LINE, just poll keyboard.
 
     ; Poll Keyboard
     LD R0, 0x1002
@@ -179,6 +181,13 @@ HANDLE_BACKSPACE:
 
 HANDLE_ENTER:
     CALL NEWLINE
+
+    ; If in Input Wait Mode (2)
+    LD R0, 0x280C
+    LDI R1, 2
+    CMP R0, R1
+    JZ HANDLE_INPUT_SUBMIT
+
     CALL PARSE_COMMAND
 
     ; Check if we started a RUN command (Mode = 1). If so, don't print prompt.
@@ -189,6 +198,48 @@ HANDLE_ENTER:
 
     CALL NEWLINE
     JMP PRINT_PROMPT
+
+HANDLE_INPUT_SUBMIT:
+    ; Parse buffer for a number
+    LD R1, 0x2802
+    LDI R2, 0x29
+    LDI R3, 8
+    SHL R2, R3      ; R2 = 0x2900
+
+    LD R6, 0x2802   ; R6 = Buffer End
+
+    CALL ATOI
+    LDI R4, 1
+    CMP R9, R4
+    JZ HANDLE_INPUT_ERROR ; If they didn't type a number, syntax error
+
+    ; Save parsed number to target variable address
+    LD R4, 0x2810
+
+    ; Store High Byte
+    LDI R13, 0
+    ADD R13, R8
+    LDI R5, 8
+    SHR R13, R5
+    STR R4, R13
+
+    ; Store Low Byte
+    LDI R5, 1
+    ADD R4, R5
+    STR R4, R8
+
+    ; Set Mode back to 1 (Running)
+    LDI R4, 1
+    ST 0x280C, R4
+
+    JMP OS_LOOP
+
+HANDLE_INPUT_ERROR:
+    ; We are in OS_LOOP scope, so we CALL CMD_ERROR to keep the stack balanced for its RET
+    CALL CMD_ERROR
+    ; Reset Input Wait mode so they can try again, or resume running depending on logic.
+    ; For V0.5, we halt RUN mode on error (already handled in CMD_ERROR).
+    JMP OS_LOOP
 
 RUN_NEXT_LINE:
     ; Read Run Next Line Pointer from 0x280E
@@ -293,6 +344,16 @@ PARSE_COMMAND:
     LDI R4, 82      ; 'R'
     CMP R0, R4
     JZ CMD_CHECK_RUN
+
+    ; Check for GOTO
+    LDI R4, 71      ; 'G'
+    CMP R0, R4
+    JZ CMD_CHECK_GOTO
+
+    ; Check for INPUT
+    LDI R4, 73      ; 'I'
+    CMP R0, R4
+    JZ CMD_CHECK_INPUT
 
     ; Set Context to 0 (PRINT/MATH mode)
     LDI R0, 0
@@ -441,6 +502,213 @@ CMD_DO_RUN:
     LDI R4, 1
     ST 0x280C, R4
     RET ; Return to OS_LOOP which will jump to RUN_NEXT_LINE
+
+CMD_CHECK_GOTO:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 79      ; 'O'
+    CMP R0, R5
+    JZ CMD_CHECK_GOTO_T
+    JMP CMD_ERROR
+CMD_CHECK_GOTO_T:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 84      ; 'T'
+    CMP R0, R5
+    JZ CMD_CHECK_GOTO_O
+    JMP CMD_ERROR
+CMD_CHECK_GOTO_O:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 79      ; 'O'
+    CMP R0, R5
+    JZ CMD_DO_GOTO
+    JMP CMD_ERROR
+
+CMD_DO_GOTO:
+    LDI R4, 1
+    ADD R2, R4
+
+    ; Parse target line number
+    CALL ATOI
+    LDI R4, 1
+    CMP R9, R4
+    JZ CMD_ERROR
+
+    ; R8 has Target Line Number
+    LDI R10, 0
+    ADD R10, R8
+
+    ; Start search at Program Start Pointer
+    LD R14, 0x280A
+
+GOTO_SEARCH_LOOP:
+    LDI R0, 0
+    CMP R14, R0
+    JZ LINE_ERROR   ; Reached end of list without finding line
+
+    ; Read Line Number from Node
+    LDR R8, R14
+    LDI R15, 8
+    SHL R8, R15
+    LDI R15, 1
+    ADD R14, R15
+    LDR R15, R14
+    OR R8, R15      ; R8 = Current Node Line Number
+
+    CMP R8, R10
+    JZ GOTO_FOUND
+
+    ; Read Next Pointer
+    LDI R15, 1
+    ADD R14, R15
+    LDR R13, R14
+    LDI R15, 8
+    SHL R13, R15
+    LDI R15, 1
+    ADD R14, R15
+    LDR R15, R14
+    OR R13, R15     ; R13 = Next Node Address
+
+    LDI R14, 0
+    ADD R14, R13
+    JMP GOTO_SEARCH_LOOP
+
+GOTO_FOUND:
+    ; Node is currently at R14 (which is Node+1). We need Node+0.
+    LDI R15, 1
+    SUB R14, R15
+
+    ; Set Run Next Line Pointer to this node
+    ST 0x280E, R14
+
+    ; Ensure we are in Run Mode
+    LDI R4, 1
+    ST 0x280C, R4
+
+    JMP CMD_DONE
+
+LINE_ERROR:
+    LDI R0, 1
+    ST 0x100C, R0   ; Beep
+
+    LDI R0, 76 ; L
+    CALL PRINT_CHAR
+    LDI R0, 73 ; I
+    CALL PRINT_CHAR
+    LDI R0, 78 ; N
+    CALL PRINT_CHAR
+    LDI R0, 69 ; E
+    CALL PRINT_CHAR
+    LDI R0, 32 ; ' '
+    CALL PRINT_CHAR
+    LDI R0, 69 ; E
+    CALL PRINT_CHAR
+    LDI R0, 82 ; R
+    CALL PRINT_CHAR
+    LDI R0, 82 ; R
+    CALL PRINT_CHAR
+    LDI R0, 79 ; O
+    CALL PRINT_CHAR
+    LDI R0, 82 ; R
+    CALL PRINT_CHAR
+
+    ; Halt RUN mode on error
+    LDI R0, 0
+    ST 0x280C, R0
+    RET
+
+CMD_CHECK_INPUT:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 78      ; 'N'
+    CMP R0, R5
+    JZ CMD_CHECK_INPUT_P
+    JMP CMD_ERROR
+CMD_CHECK_INPUT_P:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 80      ; 'P'
+    CMP R0, R5
+    JZ CMD_CHECK_INPUT_U
+    JMP CMD_ERROR
+CMD_CHECK_INPUT_U:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 85      ; 'U'
+    CMP R0, R5
+    JZ CMD_CHECK_INPUT_T
+    JMP CMD_ERROR
+CMD_CHECK_INPUT_T:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 84      ; 'T'
+    CMP R0, R5
+    JZ CMD_DO_INPUT
+    JMP CMD_ERROR
+
+CMD_DO_INPUT:
+    LDI R4, 1
+    ADD R2, R4
+
+    CALL SKIP_SPACES
+    CMP R2, R6
+    JZ CMD_ERROR
+
+    ; Next char should be a variable A-Z
+    LDR R0, R2
+
+    LDI R4, 65
+    LDI R5, 0
+    ADD R5, R0
+    SUB R5, R4     ; R5 = R0 - 65
+
+    LDI R11, 26
+    LDI R3, 0
+    ADD R3, R5
+    DIV R3, R11
+
+    LDI R4, 0
+    CMP R3, R4
+    JZ INPUT_VAR_OK
+    JMP CMD_ERROR
+
+INPUT_VAR_OK:
+    ; Calculate target address: 0x2B00 + R5 * 2
+    LDI R3, 2
+    MUL R5, R3
+    LDI R4, 0x2B
+    LDI R3, 8
+    SHL R4, R3
+    ADD R4, R5
+
+    ; Store Target Address for INPUT in 0x2810
+    ST 0x2810, R4
+
+    ; Set Run Mode Flag to 2 (Input Wait)
+    LDI R4, 2
+    ST 0x280C, R4
+
+    ; Reset Input Buffer Cursor
+    LDI R4, 0x29
+    LDI R5, 8
+    SHL R4, R5
+    ST 0x2802, R4
+
+    ; Print "? "
+    LDI R0, 63 ; '?'
+    CALL PRINT_CHAR
+    LDI R0, 32 ; ' '
+    CALL PRINT_CHAR
+
+    JMP CMD_DONE
 
 CMD_INSERT_LINE:
     ; Parses a line number and inserts it.
@@ -733,19 +1001,46 @@ CMD_CHECK_PRINT_SPC:
     JMP CMD_ERROR
 
 CMD_DO_PRINT:
-    ; Buffer addr is in R2 (points to space). Text starts at R2+1.
+    ; Buffer addr is in R2 (points to space).
     LDI R4, 1
     ADD R2, R4
 
     ; Load Buffer End
     LD R6, 0x2802
 
+    ; Skip spaces after PRINT
+    CALL SKIP_SPACES
+    CMP R2, R6
+    JZ CMD_ERROR
+
+    ; Check if first char is a double quote (ASCII 34)
+    LDR R0, R2
+    LDI R4, 34
+    CMP R0, R4
+    JZ CMD_DO_PRINT_STRING
+
+    ; If not a quote, it must be a math expression or variable
+    ; Set Context to 0 (PRINT mode for MATH_DONE)
+    LDI R4, 0
+    ST 0x2806, R4
+    JMP CMD_MATH
+
+CMD_DO_PRINT_STRING:
+    ; Consume opening quote
+    LDI R4, 1
+    ADD R2, R4
+
 PR_LOOP:
     CMP R2, R6
     JZ CMD_DONE     ; Reached end of buffer
     LDR R0, R2
 
-    ; Save R2 to R7 before calling PRINT_CHAR (which clobbers R1, R2, R3)
+    ; Check for closing quote
+    LDI R4, 34
+    CMP R0, R4
+    JZ CMD_DONE
+
+    ; Save R2 to R7 before calling PRINT_CHAR
     LDI R7, 0
     ADD R7, R2
 
