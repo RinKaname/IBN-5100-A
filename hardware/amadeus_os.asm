@@ -90,7 +90,7 @@ INIT_VARS_DONE:
     CALL PRINT_CHAR
     LDI R0, 46 ; '.'
     CALL PRINT_CHAR
-    LDI R0, 53 ; '5'
+    LDI R0, 54 ; '6'
     CALL PRINT_CHAR
 
     CALL NEWLINE
