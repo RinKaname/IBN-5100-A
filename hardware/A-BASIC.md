@@ -1,4 +1,4 @@
-# A-BASIC (Amadeus BASIC) V0.4
+# A-BASIC (Amadeus BASIC) V0.5
 
 A-BASIC is the primary, interactive operating system shell for the **IBN-5100-A** (Amadeus) Fantasy PC. It is written entirely in the custom 16-bit RISC assembly language of the host hardware and runs directly on the bare metal.
 
@@ -33,12 +33,17 @@ If you type a raw mathematical expression or a variable name, A-BASIC will immed
 ```
 
 ### 4. `PRINT` Command
-The `PRINT` command echoes raw text back to the terminal.
+The `PRINT` command handles two distinct behaviors:
+1. **Raw String Echo:** If the first character is a double quote (`"`), it prints exactly what is inside the quotes.
+2. **Evaluation:** If it is *not* a quote, it assumes you are typing a mathematical expression or a variable and evaluates it.
 ```basic
-> PRINT HELLO WORLD
+> PRINT "HELLO WORLD"
 HELLO WORLD
+> LET A = 10
+> PRINT A * 5
+50
 ```
-*(In V0.4, quotes are not used or required for raw string printing).*
+*(Note: In V0.5, you cannot mix strings and variables on the same `PRINT` line yet).*
 
 ### 5. `CLS` Command
 Clears the screen (fills Video RAM with spaces) and resets the cursor to the top-left corner.
@@ -69,10 +74,30 @@ The `LIST` command prints the current program stored in memory to the screen.
 The `RUN` command sequentially executes the stored program from the beginning.
 ```basic
 > RUN
-10
 ```
 
-### 9. Mathematical Operations
+### 9. `GOTO` Command
+The `GOTO` command instantly jumps the program execution to the specified line number. If the line does not exist, the program halts and throws a `LINE ERROR`.
+```basic
+> 10 LET A = 5
+> 20 GOTO 40
+> 30 LET A = 100
+> 40 PRINT A
+> RUN
+5
+```
+
+### 10. `INPUT` Command
+The `INPUT` command halts execution and prompts the user (with `? `) to type a numerical value. Once the user types a number and presses ENTER, the value is stored in the specified variable and the program resumes.
+```basic
+> 10 INPUT X
+> 20 PRINT X * 2
+> RUN
+? 50
+100
+```
+
+### 11. Mathematical Operations
 A-BASIC supports full 16-bit signed integer math (`-32768` to `32767`).
 Supported operators:
 - `+` (Addition)
