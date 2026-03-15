@@ -1,4 +1,4 @@
-# A-BASIC (Amadeus BASIC) V0.5
+# A-BASIC (Amadeus BASIC) V0.6
 
 A-BASIC is the primary, interactive operating system shell for the **IBN-5100-A** (Amadeus) Fantasy PC. It is written entirely in the custom 16-bit RISC assembly language of the host hardware and runs directly on the bare metal.
 
@@ -97,7 +97,26 @@ The `INPUT` command halts execution and prompts the user (with `? `) to type a n
 100
 ```
 
-### 11. Mathematical Operations
+### 11. Conditional Execution (`IF ... THEN`)
+A-BASIC supports `IF` statements to control program flow based on conditions. The syntax strictly requires the `THEN` keyword.
+```basic
+> 10 LET A = 5
+> 20 IF A = 5 THEN PRINT "FIVE"
+> 30 IF A < 10 THEN LET A = A + 1
+> 40 IF A > 5 THEN GOTO 20
+```
+
+Supported comparison operators for V0.6:
+- `=` (Equal)
+- `<` (Less than)
+- `>` (Greater than)
+
+Both the left and right sides of the comparison can be complex mathematical expressions!
+```basic
+> IF A * 2 > B + 5 THEN PRINT "YES"
+```
+
+### 12. Mathematical Operations
 A-BASIC supports full 16-bit signed integer math (`-32768` to `32767`).
 Supported operators:
 - `+` (Addition)

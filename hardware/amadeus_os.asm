@@ -1,4 +1,4 @@
-; A-BASIC V0.5 for IBN-5100-A
+; A-BASIC V0.6 for IBN-5100-A
 ; -----------------------------------
 ; VRAM Address: 0x2000 to 0x23FF
 ; Cursor Position RAM: 0x2800
@@ -67,7 +67,7 @@ INIT_VARS_DONE:
     LDI R2, 0
     ST 0x280C, R2
 
-    ; Print "A-BASIC V0.5"
+    ; Print "A-BASIC V0.6"
     LDI R0, 65 ; 'A'
     CALL PRINT_CHAR
     LDI R0, 45 ; '-'
@@ -238,7 +238,7 @@ HANDLE_INPUT_ERROR:
     ; We are in OS_LOOP scope, so we CALL CMD_ERROR to keep the stack balanced for its RET
     CALL CMD_ERROR
     ; Reset Input Wait mode so they can try again, or resume running depending on logic.
-    ; For V0.5, we halt RUN mode on error (already handled in CMD_ERROR).
+    ; For V0.6, we halt RUN mode on error (already handled in CMD_ERROR).
     JMP OS_LOOP
 
 RUN_NEXT_LINE:
@@ -321,6 +321,7 @@ PARSE_COMMAND:
     CMP R2, R6
     JZ CMD_DONE
 
+OS_LOOP_CMD_DISPATCH:
     ; Is the first char a digit? If so, it's a Line Number entry!
     LDR R0, R2
     LDI R4, 48
@@ -350,10 +351,10 @@ PARSE_COMMAND:
     CMP R0, R4
     JZ CMD_CHECK_GOTO
 
-    ; Check for INPUT
+    ; Check for INPUT or IF
     LDI R4, 73      ; 'I'
     CMP R0, R4
-    JZ CMD_CHECK_INPUT
+    JZ CMD_CHECK_INPUT_IF
 
     ; Set Context to 0 (PRINT/MATH mode)
     LDI R0, 0
@@ -621,14 +622,30 @@ LINE_ERROR:
     ST 0x280C, R0
     RET
 
-CMD_CHECK_INPUT:
+CMD_CHECK_INPUT_IF:
     LDI R4, 1
     ADD R2, R4
     LDR R0, R2
+
     LDI R5, 78      ; 'N'
     CMP R0, R5
     JZ CMD_CHECK_INPUT_P
+
+    LDI R5, 70      ; 'F'
+    CMP R0, R5
+    JZ CMD_CHECK_IF_SPC
+
     JMP CMD_ERROR
+
+CMD_CHECK_IF_SPC:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 32      ; ' '
+    CMP R0, R5
+    JZ CMD_DO_IF
+    JMP CMD_ERROR
+
 CMD_CHECK_INPUT_P:
     LDI R4, 1
     ADD R2, R4
@@ -1259,6 +1276,440 @@ DIV_BY_ZERO:
     LDI R0, 0
     ST 0x280C, R0
     RET
+
+; -----------------------------------
+; IF Subroutine
+; Parses: IF <math> <op> <math> THEN ...
+; -----------------------------------
+CMD_DO_IF:
+    LDI R4, 1
+    ADD R2, R4
+
+    ; Parse Left Hand Side (Num1)
+    CALL ATOI
+    LDI R4, 1
+    CMP R9, R4
+    JZ CMD_ERROR
+
+    ; Store LHS in R12 (Accumulator)
+    LDI R12, 0
+    ADD R12, R8
+
+IF_MATH_EXPR_LOOP:
+    CALL SKIP_SPACES
+    CMP R2, R6
+    JZ CMD_ERROR ; End of line without operator or THEN
+
+    ; Get next character -> R13
+    LDR R13, R2
+
+    ; Is it an operator (+, -, *, /)?
+    LDI R4, 43 ; '+'
+    CMP R13, R4
+    JZ IF_MATH_ADD
+    LDI R4, 45 ; '-'
+    CMP R13, R4
+    JZ IF_MATH_SUB
+    LDI R4, 42 ; '*'
+    CMP R13, R4
+    JZ IF_MATH_MUL
+    LDI R4, 47 ; '/'
+    CMP R13, R4
+    JZ IF_MATH_DIV
+
+    ; Not math, so it must be a comparison operator (=, <, >)
+    JMP IF_CHECK_CMP
+
+IF_MATH_ADD:
+    LDI R4, 1
+    ADD R2, R4
+    CALL ATOI
+    LDI R4, 1
+    CMP R9, R4
+    JZ CMD_ERROR
+
+    LDI R14, 0
+    ADD R14, R8
+
+    LDI R10, 0
+    ADD R10, R12
+    LDI R11, 0
+    ADD R11, R14
+    ADD R12, R14
+    CALL CHECK_OVERFLOW
+    LDI R4, 1
+    CMP R9, R4
+    JZ OVERFLOW_ERROR
+    JMP IF_MATH_EXPR_LOOP
+
+IF_MATH_SUB:
+    LDI R4, 1
+    ADD R2, R4
+    CALL ATOI
+    LDI R4, 1
+    CMP R9, R4
+    JZ CMD_ERROR
+
+    LDI R14, 0
+    ADD R14, R8
+
+    LDI R10, 0
+    ADD R10, R12
+    LDI R11, 0
+    SUB R11, R14
+    SUB R12, R14
+    CALL CHECK_OVERFLOW
+    LDI R4, 1
+    CMP R9, R4
+    JZ OVERFLOW_ERROR
+    JMP IF_MATH_EXPR_LOOP
+
+IF_MATH_MUL:
+    LDI R4, 1
+    ADD R2, R4
+    CALL ATOI
+    LDI R4, 1
+    CMP R9, R4
+    JZ CMD_ERROR
+
+    LDI R14, 0
+    ADD R14, R8
+    MUL R12, R14
+    JMP IF_MATH_EXPR_LOOP
+
+IF_MATH_DIV:
+    LDI R4, 1
+    ADD R2, R4
+    CALL ATOI
+    LDI R4, 1
+    CMP R9, R4
+    JZ CMD_ERROR
+
+    LDI R14, 0
+    ADD R14, R8
+    LDI R4, 0
+    CMP R14, R4
+    JZ DIV_BY_ZERO
+    DIV R12, R14
+    JMP IF_MATH_EXPR_LOOP
+
+IF_CHECK_CMP:
+    ; Store LHS value (R12) to memory temporarily
+    ST 0x2A10, R12
+
+    ; R13 contains comparison operator (=, <, >)
+    LDI R4, 61 ; '='
+    CMP R13, R4
+    JZ IF_OP_EQ
+
+    LDI R4, 60 ; '<'
+    CMP R13, R4
+    JZ IF_OP_LT
+
+    LDI R4, 62 ; '>'
+    CMP R13, R4
+    JZ IF_OP_GT
+
+    JMP CMD_ERROR
+
+IF_OP_EQ:
+    LDI R10, 1 ; 1 for EQ
+    JMP IF_PARSE_RHS
+IF_OP_LT:
+    LDI R10, 2 ; 2 for LT
+    JMP IF_PARSE_RHS
+IF_OP_GT:
+    LDI R10, 3 ; 3 for GT
+    JMP IF_PARSE_RHS
+
+IF_PARSE_RHS:
+    ; Store Operator (R10) to safe memory address before calling ATOI
+    ST 0x2A11, R10
+
+    ; Skip operator
+    LDI R4, 1
+    ADD R2, R4
+
+    ; Parse Right Hand Side (Num2)
+    CALL ATOI
+    LDI R4, 1
+    CMP R9, R4
+    JZ CMD_ERROR
+
+    LDI R12, 0
+    ADD R12, R8
+
+IF_RHS_MATH_EXPR_LOOP:
+    CALL SKIP_SPACES
+    CMP R2, R6
+    JZ CMD_ERROR ; End of line, but we need THEN
+
+    ; Get next character -> R13
+    LDR R13, R2
+
+    ; Is it an operator (+, -, *, /)?
+    LDI R4, 43 ; '+'
+    CMP R13, R4
+    JZ IF_RHS_MATH_ADD
+    LDI R4, 45 ; '-'
+    CMP R13, R4
+    JZ IF_RHS_MATH_SUB
+    LDI R4, 42 ; '*'
+    CMP R13, R4
+    JZ IF_RHS_MATH_MUL
+    LDI R4, 47 ; '/'
+    CMP R13, R4
+    JZ IF_RHS_MATH_DIV
+
+    ; Not math, check for THEN (T)
+    LDI R4, 84 ; 'T'
+    CMP R13, R4
+    JZ IF_CHECK_THEN
+    JMP CMD_ERROR
+
+IF_RHS_MATH_ADD:
+    LDI R4, 1
+    ADD R2, R4
+    CALL ATOI
+    LDI R4, 1
+    CMP R9, R4
+    JZ CMD_ERROR
+
+    LDI R14, 0
+    ADD R14, R8
+
+    LDI R11, 0
+    ADD R11, R12 ; R11 is temp for old R12
+    LDI R8, 0
+    ADD R8, R14
+    ADD R12, R14
+
+    ; Check overflow - need to save/restore R10!
+    ST 0x2A12, R10
+    LDI R10, 0
+    ADD R10, R11
+    LDI R11, 0
+    ADD R11, R8
+    CALL CHECK_OVERFLOW
+    LD R10, 0x2A12
+
+    LDI R4, 1
+    CMP R9, R4
+    JZ OVERFLOW_ERROR
+    JMP IF_RHS_MATH_EXPR_LOOP
+
+IF_RHS_MATH_SUB:
+    LDI R4, 1
+    ADD R2, R4
+    CALL ATOI
+    LDI R4, 1
+    CMP R9, R4
+    JZ CMD_ERROR
+
+    LDI R14, 0
+    ADD R14, R8
+
+    LDI R11, 0
+    ADD R11, R12
+    LDI R8, 0
+    SUB R8, R14
+    SUB R12, R14
+
+    ST 0x2A12, R10
+    LDI R10, 0
+    ADD R10, R11
+    LDI R11, 0
+    ADD R11, R8
+    CALL CHECK_OVERFLOW
+    LD R10, 0x2A12
+
+    LDI R4, 1
+    CMP R9, R4
+    JZ OVERFLOW_ERROR
+    JMP IF_RHS_MATH_EXPR_LOOP
+
+IF_RHS_MATH_MUL:
+    LDI R4, 1
+    ADD R2, R4
+    CALL ATOI
+    LDI R4, 1
+    CMP R9, R4
+    JZ CMD_ERROR
+    LDI R14, 0
+    ADD R14, R8
+    MUL R12, R14
+    JMP IF_RHS_MATH_EXPR_LOOP
+
+IF_RHS_MATH_DIV:
+    LDI R4, 1
+    ADD R2, R4
+    CALL ATOI
+    LDI R4, 1
+    CMP R9, R4
+    JZ CMD_ERROR
+    LDI R14, 0
+    ADD R14, R8
+    LDI R4, 0
+    CMP R14, R4
+    JZ DIV_BY_ZERO
+    DIV R12, R14
+    JMP IF_RHS_MATH_EXPR_LOOP
+
+IF_CHECK_THEN:
+    ; R2 points to 'T'
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R4, 72 ; 'H'
+    CMP R0, R4
+    JZ IF_CHECK_THEN_E
+    JMP CMD_ERROR
+IF_CHECK_THEN_E:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R4, 69 ; 'E'
+    CMP R0, R4
+    JZ IF_CHECK_THEN_N
+    JMP CMD_ERROR
+IF_CHECK_THEN_N:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R4, 78 ; 'N'
+    CMP R0, R4
+    JZ IF_CHECK_THEN_SPC
+    JMP CMD_ERROR
+IF_CHECK_THEN_SPC:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R4, 32 ; ' '
+    CMP R0, R4
+    JZ IF_EVAL_CONDITION
+    JMP CMD_ERROR
+
+IF_EVAL_CONDITION:
+    ; Advance R2 past ' ' so it points to the start of the next command
+    LDI R4, 1
+    ADD R2, R4
+
+    ; R12 = RHS
+    ; 0x2A10 = LHS
+    ; R10 = Operator (1:=, 2:<, 3:>)
+
+    LD R11, 0x2A10 ; R11 = LHS
+
+    ; Restore Operator from memory to R10
+    LD R10, 0x2A11
+
+    ; Store condition result in R9 (1 = True, 0 = False)
+    LDI R9, 0
+
+    LDI R4, 1
+    CMP R10, R4
+    JZ IF_DO_EQ
+
+    LDI R4, 2
+    CMP R10, R4
+    JZ IF_DO_LT
+
+    LDI R4, 3
+    CMP R10, R4
+    JZ IF_DO_GT
+
+    JMP CMD_ERROR
+
+IF_DO_EQ:
+    CMP R11, R12
+    JZ IF_TRUE
+    JMP IF_FALSE
+
+IF_DO_LT:
+    ; LHS < RHS
+    CALL IS_LESS_THAN
+    LDI R4, 1
+    CMP R9, R4
+    JZ IF_TRUE
+    JMP IF_FALSE
+
+IF_DO_GT:
+    ; LHS > RHS => RHS < LHS
+    LDI R13, 0
+    ADD R13, R11 ; R13 = LHS
+    LDI R11, 0
+    ADD R11, R12 ; R11 = RHS
+    LDI R12, 0
+    ADD R12, R13 ; R12 = LHS
+    CALL IS_LESS_THAN
+    LDI R4, 1
+    CMP R9, R4
+    JZ IF_TRUE
+    JMP IF_FALSE
+
+IF_TRUE:
+    ; If True, we jump to the start of the OS command loop (OS_LOOP inner)
+    ; But we already advanced R2 to the next command!
+    ; We need to skip spaces first.
+    CALL SKIP_SPACES
+    CMP R2, R6
+    JZ CMD_DONE
+
+    ; Now, parse the rest of the line as if it was a new command.
+    LDR R0, R2
+    JMP OS_LOOP_CMD_DISPATCH
+
+IF_FALSE:
+    ; Ignore rest of line
+    JMP CMD_DONE
+
+; -----------------------------------
+; Helper: IS_LESS_THAN
+; Returns R9 = 1 if R11 < R12 (Signed), else R9 = 0
+; Uses R11, R12, R3, R4, R15
+; -----------------------------------
+IS_LESS_THAN:
+    LDI R9, 0
+
+    ; Get signs
+    LDI R3, 0
+    ADD R3, R11
+    LDI R15, 15
+    SHR R3, R15 ; R3 = sign(LHS) (1 if neg)
+
+    LDI R4, 0
+    ADD R4, R12
+    SHR R4, R15 ; R4 = sign(RHS) (1 if neg)
+
+    CMP R3, R4
+    JZ IS_LESS_THAN_SAME_SIGN
+
+    ; Signs differ. If R11 is negative (R3=1) and R12 positive (R4=0), R11 < R12
+    LDI R15, 1
+    CMP R3, R15
+    JZ IS_LESS_THAN_TRUE
+    JMP IS_LESS_THAN_FALSE
+
+IS_LESS_THAN_SAME_SIGN:
+    ; Same sign. Can just subtract and check sign of result.
+    ; If R11 - R12 < 0, then R11 < R12
+    LDI R3, 0
+    ADD R3, R11
+    SUB R3, R12
+    LDI R15, 15
+    SHR R3, R15
+    LDI R15, 1
+    CMP R3, R15
+    JZ IS_LESS_THAN_TRUE
+    JMP IS_LESS_THAN_FALSE
+
+IS_LESS_THAN_TRUE:
+    LDI R9, 1
+    RET
+IS_LESS_THAN_FALSE:
+    LDI R9, 0
+    RET
+
 
 ; -----------------------------------
 ; Helper: CHECK_OVERFLOW
