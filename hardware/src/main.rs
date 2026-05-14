@@ -1,5 +1,7 @@
 pub mod bus;
 pub mod cpu;
+pub mod alu;
+pub mod instruction;
 pub mod motherboard;
 pub mod display;
 pub mod font;
