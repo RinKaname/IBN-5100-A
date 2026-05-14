@@ -102,3 +102,75 @@ impl Bus {
         self.io_registers[(IO_KBD_STATUS - 0x1000 + 1) as usize] = 1; // Key is ready
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_read_rom() {
+        let mut bus = Bus::new();
+        bus.rom[0x0000] = 0xAA;
+        bus.rom[0x0FFF] = 0xBB;
+        assert_eq!(bus.read_byte(0x0000), 0xAA);
+        assert_eq!(bus.read_byte(0x0FFF), 0xBB);
+    }
+
+    #[test]
+    fn test_read_vram() {
+        let mut bus = Bus::new();
+        bus.vram[0x0000] = 0xCC; // 0x2000 mapped to 0x0000
+        bus.vram[0x07FF] = 0xDD; // 0x27FF mapped to 0x07FF
+        assert_eq!(bus.read_byte(0x2000), 0xCC);
+        assert_eq!(bus.read_byte(0x27FF), 0xDD);
+    }
+
+    #[test]
+    fn test_read_fixed_ram() {
+        let mut bus = Bus::new();
+        bus.fixed_ram[0x0000] = 0xEE; // 0x2800 mapped to 0x0000
+        bus.fixed_ram[0x57FF] = 0xFF; // 0x7FFF mapped to 0x57FF
+        assert_eq!(bus.read_byte(0x2800), 0xEE);
+        assert_eq!(bus.read_byte(0x7FFF), 0xFF);
+    }
+
+    #[test]
+    fn test_read_swappable_ram() {
+        let mut bus = Bus::new();
+        bus.swappable_ram[0x0000] = 0x11; // 0x8000 mapped to 0x0000
+        bus.swappable_ram[0x7FFF] = 0x22; // 0xFFFF mapped to 0x7FFF
+        assert_eq!(bus.read_byte(0x8000), 0x11);
+        assert_eq!(bus.read_byte(0xFFFF), 0x22);
+    }
+
+    #[test]
+    fn test_read_io_registers() {
+        let mut bus = Bus::new();
+        bus.io_registers[0x0000] = 0x55; // 0x1000 mapped to 0x0000
+        bus.io_registers[0x0FFF] = 0x66; // 0x1FFF mapped to 0x0FFF
+        assert_eq!(bus.read_byte(0x1000), 0x55);
+        assert_eq!(bus.read_byte(0x1FFF), 0x66);
+    }
+
+    #[test]
+    fn test_read_keyboard_data_clears_status() {
+        let mut bus = Bus::new();
+
+        // Simulate a keypress via poll_keyboard
+        // It sets IO_KBD_DATA + 1 to the keycode and IO_KBD_STATUS + 1 to 1
+        bus.poll_keyboard(0x41); // 'A'
+
+        // Verify status is 1 (Key Pressed)
+        assert_eq!(bus.read_byte(IO_KBD_STATUS + 1), 1);
+
+        // Read the high byte of IO_KBD_DATA (should not clear status)
+        assert_eq!(bus.read_byte(IO_KBD_DATA), 0);
+        assert_eq!(bus.read_byte(IO_KBD_STATUS + 1), 1);
+
+        // Read the low byte of IO_KBD_DATA (should clear status)
+        assert_eq!(bus.read_byte(IO_KBD_DATA + 1), 0x41);
+
+        // Verify status is cleared (0)
+        assert_eq!(bus.read_byte(IO_KBD_STATUS + 1), 0);
+    }
+}
