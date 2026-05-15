@@ -1,10 +1,30 @@
-# A-BASIC (Amadeus BASIC) V0.8
+# A-BASIC (Amadeus BASIC) V0.8.1
 
 A-BASIC is the primary, interactive operating system shell for the **IBN-5100-A** (Amadeus) Fantasy PC. It is written entirely in the custom 16-bit RISC assembly language of the host hardware and runs directly on the bare metal.
 
 Instead of dropping the user into a traditional DOS-style command prompt (`C:\>`), the IBN-5100-A bootloader immediately initializes the A-BASIC interpreter environment, historically inspired by early microcomputers (like Dartmouth BASIC and early MS BASIC).
 
 ## Features
+
+### 14. Random Number Generation (`RND`)
+A-BASIC includes a fast LFSR-based random number generator!
+- `RND` returns a 16-bit random value (0-65535)
+- Uses a 16-bit Fibonacci LFSR with taps at bits 14, 13, and 11
+- Seed is stored at memory addresses `0x2BFE-0x2BFF` and initialized to `0xDEAD` on boot
+- Period of 65,535 values before repeating
+- Deterministic for debugging and reproducible game behavior
+
+```basic
+> PRINT RND
+23847
+> PRINT RND
+51293
+> LET X = RND
+> PRINT X
+12045
+```
+
+*Note: RND(N) with modulus argument will be added in V0.8.2. For now, use modulo arithmetic manually: `RND - ((RND / N) * N)` for 0 to N-1 range.*
 
 ### 1. Variables
 A-BASIC provides **26 single-letter variables** (`A` through `Z`).
@@ -172,7 +192,16 @@ A-BASIC's parser relies entirely on custom assembly routines (`ATOI` and `ITOA`)
 
 ## Changelog
 
-### V0.8 (Current)
+### V0.8.1 (Current)
+- **Added `RND` function** for random number generation
+- **LFSR-based RNG**: 16-bit Fibonacci LFSR with taps at bits 14, 13, 11
+- **Random seed storage**: Memory addresses `0x2BFE-0x2BFF`, initialized to `0xDEAD`
+- **Period of 65,535 values** before repeating
+- **Deterministic behavior** for debugging and reproducible games
+- **Function parser extension**: ATOI now detects and handles `RND()` syntax
+- *Note: RND(N) with modulus argument scheduled for V0.8.2*
+
+### V0.8
 - **Added `CSAVE` command** for saving programs to magnetic tape
 - **Added `CLOAD` command** for loading programs from magnetic tape
 - **Tape controller hardware** mapped to I/O addresses `0x1010-0x1013`
