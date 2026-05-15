@@ -22,6 +22,20 @@ The 64KB address space is divided into distinct regions to support the system's 
 | `0x2800 - 0x7FFF` | 22KB | **Fixed RAM:** General purpose working RAM that is always available. |
 | `0x8000 - 0xFFFF` | 32KB | **"Swappable" Banked RAM/ROM:** This window maps to different physical memory banks (e.g., Expanded RAM, Cartridges, or Language ROMs like APL/BASIC) controlled by a Bank Control Register in the I/O space. |
 
+### I/O Register Map
+
+| Address | Name | R/W | Description |
+| :--- | :--- | :--- | :--- |
+| `0x1000` | `KBD_STATUS` | R | Keyboard Status (1=Ready) |
+| `0x1001` | `KBD_DATA` | R | Keyboard Scan Code |
+| `0x1002` | `DISP_STATUS` | R | Display Status (1=Busy) |
+| `0x1003` | `DISP_DATA` | W | Display Data (ASCII) |
+| `0x100C` | `BUZZER_CTRL` | W | Buzzer Control (Freq/OnOff) |
+| `0x1010` | `TAPE_STATUS` | R | Tape Status Flags (Bit 0: Motor, Bit 1: Ready, Bit 2: Error) |
+| `0x1011` | `TAPE_DATA` | R/W | Tape Data Buffer |
+| `0x1012` | `TAPE_CMD` | W | Tape Command Register (0x01: Motor On, 0x02: Motor Off, 0x10: Read, 0x20: Write, 0x40: Rewind) |
+| `0x1013` | `TAPE_DELAY` | R/W | Tape Timing/Delay Counter |
+
 ## Registers
 
 | Register | Purpose |
