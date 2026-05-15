@@ -1,15 +1,19 @@
-; A-BASIC V0.6 for IBN-5100-A
+; A-BASIC V0.7 for IBN-5100-A
 ; -----------------------------------
 ; VRAM Address: 0x2000 to 0x23FF
 ; Cursor Position RAM: 0x2800
 ; Input Buffer RAM: 0x2900 - 0x293F (64 chars)
 ; Input Buffer Cursor RAM: 0x2802
 ; Variables A-Z: 0x2B00 - 0x2B33 (52 bytes)
+; Array Metadata: 0x2B34 - 0x2B9B (104 bytes, 26 arrays * 4 bytes each)
+;   Each array entry: [Size_High, Size_Low, Data_Ptr_High, Data_Ptr_Low]
+; Array Data Pool: 0x2C00 onwards (dynamically allocated)
 ; Temp Int Buffer: 0x2A00 - 0x2A0F (16 bytes for ITOA)
 ; Program Free Memory Pointer: 0x2808
 ; Program Start Pointer: 0x280A
 ; Run Mode Flag: 0x280C (0 = Input, 1 = Running)
 ; Run Next Line Pointer: 0x280E
+; Array Index Temp: 0x2810
 
 START:
     ; Initialize System
@@ -23,8 +27,8 @@ START:
     LDI R2, 0x2B
     LDI R3, 8
     SHL R2, R3
-    LDI R3, 52
-    ADD R2, R3      ; R2 = 0x2B34
+    LDI R3, 156     ; 52 bytes vars + 104 bytes array metadata = 156
+    ADD R2, R3      ; R2 = 0x2B9C
 
     LDI R0, 0
 INIT_VARS_LOOP:
@@ -67,7 +71,7 @@ INIT_VARS_DONE:
     LDI R2, 0
     ST 0x280C, R2
 
-    ; Print "A-BASIC V0.6"
+    ; Print "A-BASIC V0.7"
     LDI R0, 65 ; 'A'
     CALL PRINT_CHAR
     LDI R0, 45 ; '-'
@@ -90,7 +94,7 @@ INIT_VARS_DONE:
     CALL PRINT_CHAR
     LDI R0, 46 ; '.'
     CALL PRINT_CHAR
-    LDI R0, 54 ; '6'
+    LDI R0, 55 ; '7'
     CALL PRINT_CHAR
 
     CALL NEWLINE
@@ -238,7 +242,7 @@ HANDLE_INPUT_ERROR:
     ; We are in OS_LOOP scope, so we CALL CMD_ERROR to keep the stack balanced for its RET
     CALL CMD_ERROR
     ; Reset Input Wait mode so they can try again, or resume running depending on logic.
-    ; For V0.6, we halt RUN mode on error (already handled in CMD_ERROR).
+    ; For V0.7, we halt RUN mode on error (already handled in CMD_ERROR).
     JMP OS_LOOP
 
 RUN_NEXT_LINE:
@@ -351,10 +355,10 @@ OS_LOOP_CMD_DISPATCH:
     CMP R0, R4
     JZ CMD_CHECK_GOTO
 
-    ; Check for INPUT or IF
+    ; Check for INPUT or IF or DIM
     LDI R4, 73      ; 'I'
     CMP R0, R4
-    JZ CMD_CHECK_INPUT_IF
+    JZ CMD_CHECK_INPUT_IF_DIM
 
     ; Set Context to 0 (PRINT/MATH mode)
     LDI R0, 0
@@ -622,7 +626,7 @@ LINE_ERROR:
     ST 0x280C, R0
     RET
 
-CMD_CHECK_INPUT_IF:
+CMD_CHECK_INPUT_IF_DIM:
     LDI R4, 1
     ADD R2, R4
     LDR R0, R2
@@ -635,6 +639,19 @@ CMD_CHECK_INPUT_IF:
     CMP R0, R5
     JZ CMD_CHECK_IF_SPC
 
+    LDI R5, 77      ; 'M'
+    CMP R0, R5
+    JZ CMD_CHECK_DIM_SPC
+
+    JMP CMD_ERROR
+
+CMD_CHECK_DIM_SPC:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 32      ; ' '
+    CMP R0, R5
+    JZ CMD_DO_DIM
     JMP CMD_ERROR
 
 CMD_CHECK_IF_SPC:
@@ -726,6 +743,173 @@ INPUT_VAR_OK:
     CALL PRINT_CHAR
 
     JMP CMD_DONE
+
+; -----------------------------------
+; DIM Command - Array Declaration
+; Syntax: DIM X(10)
+; -----------------------------------
+CMD_DO_DIM:
+    LDI R4, 1
+    ADD R2, R4
+
+    CALL SKIP_SPACES
+    CMP R2, R6
+    JZ CMD_ERROR
+
+    ; Next char should be a variable A-Z (array name)
+    LDR R0, R2
+
+    LDI R4, 65
+    LDI R5, 0
+    ADD R5, R0
+    SUB R5, R4     ; R5 = R0 - 65 (Array index 0-25)
+
+    LDI R11, 26
+    LDI R3, 0
+    ADD R3, R5
+    DIV R3, R11
+
+    LDI R4, 0
+    CMP R3, R4
+    JZ DIM_VAR_OK
+    JMP CMD_ERROR
+
+DIM_VAR_OK:
+    ; R5 now holds array index (0-25)
+    ; Save array index to R10
+    LDI R10, 0
+    ADD R10, R5
+
+    ; Consume variable char
+    LDI R4, 1
+    ADD R2, R4
+
+    CALL SKIP_SPACES
+    CMP R2, R6
+    JZ CMD_ERROR
+
+    ; Expect '('
+    LDR R0, R2
+    LDI R4, 40      ; '('
+    CMP R0, R4
+    JZ DIM_OPEN_PAREN
+    JMP CMD_ERROR
+
+DIM_OPEN_PAREN:
+    LDI R4, 1
+    ADD R2, R4
+
+    CALL SKIP_SPACES
+    CMP R2, R6
+    JZ CMD_ERROR
+
+    ; Parse size number
+    CALL ATOI
+    LDI R4, 1
+    CMP R9, R4
+    JZ CMD_ERROR
+
+    ; R8 has array size. Validate > 0
+    LDI R4, 0
+    CMP R8, R4
+    JZ CMD_ERROR
+
+    ; Save size to R11
+    LDI R11, 0
+    ADD R11, R8
+
+    ; Consume size digits
+    CALL SKIP_DIGITS
+
+    CALL SKIP_SPACES
+    CMP R2, R6
+    JZ CMD_ERROR
+
+    ; Expect ')'
+    LDR R0, R2
+    LDI R4, 41      ; ')'
+    CMP R0, R4
+    JZ DIM_CLOSE_PAREN
+    JMP CMD_ERROR
+
+DIM_CLOSE_PAREN:
+    LDI R4, 1
+    ADD R2, R4
+
+    ; Now allocate the array
+    ; Array metadata is at 0x2B34 + (R10 * 4)
+    ; Each entry: [Size_High, Size_Low, Data_Ptr_High, Data_Ptr_Low]
+
+    ; Calculate metadata address
+    LDI R3, 4
+    MUL R10, R3
+    LDI R4, 0x2B
+    LDI R3, 8
+    SHL R4, R3      ; R4 = 0x2B00
+    LDI R3, 52      ; Skip variables (0x2B00 + 52 = 0x2B34)
+    ADD R4, R3
+    ADD R4, R10     ; R4 = metadata base + offset
+
+    ; Store size at metadata[R4]
+    LDI R3, 0
+    ADD R3, R11
+    LDI R12, 8
+    SHR R3, R12     ; High byte
+    STR R4, R3
+
+    LDI R12, 1
+    ADD R4, R12
+    STR R4, R11     ; Low byte
+
+    ; Allocate data pool pointer
+    ; For V0.7, we use a simple allocator starting at 0x2C00
+    ; In a real system, we'd track free memory properly
+    ; For now, each array gets a fixed offset based on index
+    ; Array N starts at 0x2C00 + (N * 512) - supports up to 256 elements per array
+
+    LDI R3, 512
+    MUL R10, R3
+    LDI R12, 0x2C
+    LDI R3, 8
+    SHL R12, R3     ; R12 = 0x2C00
+    ADD R12, R10    ; R12 = data pointer
+
+    ; Store data pointer at metadata[R4+2]
+    LDI R3, 0
+    ADD R3, R12
+    LDI R13, 8
+    SHR R3, R13     ; High byte
+    LDI R13, 2
+    ADD R4, R13
+    STR R4, R3
+
+    LDI R13, 1
+    ADD R4, R13
+    STR R4, R12     ; Low byte
+
+    JMP CMD_DONE
+
+; Helper to skip digits (for parsing array size)
+SKIP_DIGITS:
+    LDR R0, R2
+    LDI R4, 48
+    LDI R5, 0
+    ADD R5, R0
+    SUB R5, R4
+    LDI R11, 10
+    LDI R3, 0
+    ADD R3, R5
+    DIV R3, R11
+    LDI R4, 9
+    CMP R3, R4
+    JG SKIP_DIGITS_DONE
+    LDI R4, 1
+    ADD R2, R4
+    CMP R2, R6
+    JZ SKIP_DIGITS_DONE
+    JMP SKIP_DIGITS
+SKIP_DIGITS_DONE:
+    RET
 
 CMD_INSERT_LINE:
     ; Parses a line number and inserts it.
@@ -1832,16 +2016,154 @@ ATOI_LOOP:
 
 ATOI_IS_VARIABLE:
     ; It's A-Z. R5 contains the index (0-25).
-    ; Address = 0x2B00 + (R5 * 2)
+    ; First check if this is an array by looking for '(' after the variable name
     LDI R3, 2
-    MUL R5, R3    ; Offset in bytes
-
+    MUL R5, R3    ; Offset in bytes for variable address calculation
+    
     LDI R4, 0x2B
     LDI R3, 8
     SHL R4, R3    ; R4 = 0x2B00
     ADD R4, R5     ; R4 = Address of variable
+    
+    ; Peek ahead to check for '('
+    LDI R11, 0
+    ADD R11, R2    ; Save current position
+    LDI R12, 1
+    ADD R11, R12   ; R11 = R2 + 1 (next char after variable)
+    
+    CMP R11, R6
+    JZ ATOI_SIMPLE_VAR  ; If at end, it's just a simple variable
+    
+    LDR R0, R11
+    LDI R13, 40      ; '('
+    CMP R0, R13
+    JZ ATOI_IS_ARRAY  ; Found '(', it's an array access
+    
+    JMP ATOI_SIMPLE_VAR
 
-    ; Load 16-bit value from memory
+ATOI_IS_ARRAY:
+    ; It's an array access: X(index)
+    ; R5 still has the array index (0-25)
+    ; Consume the variable name first
+    LDI R4, 1
+    ADD R2, R4
+    
+    CALL SKIP_SPACES
+    CMP R2, R6
+    JZ CMD_ERROR
+    
+    ; Expect '('
+    LDR R0, R2
+    LDI R4, 40
+    CMP R0, R4
+    JZ ATOI_ARRAY_OPEN_PAREN
+    JMP CMD_ERROR
+
+ATOI_ARRAY_OPEN_PAREN:
+    LDI R4, 1
+    ADD R2, R4
+    
+    CALL SKIP_SPACES
+    CMP R2, R6
+    JZ CMD_ERROR
+    
+    ; Parse index expression - for V0.7, only simple numbers supported
+    CALL ATOI
+    LDI R4, 1
+    CMP R9, R4
+    JZ CMD_ERROR
+    
+    ; R8 now has the array index
+    ; Validate index is within bounds
+    ; First, get array metadata
+    ; Array metadata is at 0x2B34 + (R5 * 4)
+    ; where R5 is the original array letter index (we need to recalculate)
+    
+    ; We need to preserve R8 (the index) and R5 (array letter)
+    ; Let's save array letter to R10
+    LDI R10, 0
+    ADD R10, R5
+    LDI R10, 0
+    SUB R10, R5    ; This won't work, let me fix
+    
+    ; Actually R5 was modified by MUL earlier. Let's recalculate from R4
+    ; R4 = 0x2B00 + offset, where offset = original_R5 * 2
+    ; So original_R5 = (R4 - 0x2B00) / 2
+    LDI R10, 0x2B
+    LDI R11, 8
+    SHL R10, R11   ; R10 = 0x2B00
+    SUB R4, R10    ; R4 = offset
+    LDI R10, 1
+    SHR R4, R10    ; R4 = original_R5 (array letter index 0-25)
+    
+    ; Now calculate metadata address: 0x2B34 + (R4 * 4)
+    LDI R11, 4
+    MUL R4, R11
+    LDI R10, 0x2B
+    LDI R11, 8
+    SHL R10, R11   ; R10 = 0x2B00
+    LDI R11, 52    ; 0x2B34 = 0x2B00 + 52
+    ADD R10, R11
+    ADD R10, R4    ; R10 = metadata address
+    
+    ; Read array size from metadata[R10]
+    LDR R11, R10   ; Size high
+    LDI R12, 8
+    SHL R11, R12
+    LDI R12, 1
+    ADD R10, R12
+    LDR R12, R10   ; Size low
+    OR R11, R12    ; R11 = array size
+    
+    ; Check if index (R8) < size (R11)
+    CMP R8, R11
+    JG ARRAY_INDEX_ERROR
+    
+    ; Calculate data pointer from metadata[R10+2]
+    LDI R12, 2
+    ADD R10, R12
+    LDR R12, R10   ; Data ptr high
+    LDI R13, 8
+    SHL R12, R13
+    LDI R13, 1
+    ADD R10, R13
+    LDR R13, R10   ; Data ptr low
+    OR R12, R13    ; R12 = data base pointer
+    
+    ; Calculate final address: data_base + (index * 2)
+    LDI R13, 2
+    MUL R8, R13    ; R8 = index * 2
+    ADD R12, R8    ; R12 = final address
+    
+    ; Load value from R12
+    LDR R8, R12    ; High byte
+    LDI R13, 8
+    SHL R8, R13
+    LDI R13, 1
+    ADD R12, R13
+    LDR R13, R12   ; Low byte
+    OR R8, R13     ; R8 = array element value
+    
+    ; Clear error flag
+    LDI R9, 0
+    
+    ; Skip past ')'
+    CALL SKIP_SPACES
+    CMP R2, R6
+    JZ CMD_ERROR
+    LDR R0, R2
+    LDI R4, 41     ; ')'
+    CMP R0, R4
+    JZ ATOI_ARRAY_DONE
+    JMP CMD_ERROR
+
+ATOI_ARRAY_DONE:
+    LDI R4, 1
+    ADD R2, R4
+    JMP ATOI_FINISH
+
+ATOI_SIMPLE_VAR:
+    ; Load 16-bit value from memory (simple variable, not array)
     ; Wait, LDR loads 8 bits and STR stores 8 bits.
     ; Our CPU does not have a 16-bit register-indirect load/store.
     ; We must load/store High Byte then Low Byte.
@@ -2087,6 +2409,38 @@ BEEP_ERROR:
     LDI R0, 0
     ST 0x280C, R0
     JMP OS_LOOP
+
+ARRAY_INDEX_ERROR:
+    LDI R0, 1
+    ST 0x100C, R0   ; Beep
+
+    LDI R0, 65 ; A
+    CALL PRINT_CHAR
+    LDI R0, 82 ; R
+    CALL PRINT_CHAR
+    LDI R0, 82 ; R
+    CALL PRINT_CHAR
+    LDI R0, 65 ; A
+    CALL PRINT_CHAR
+    LDI R0, 89 ; Y
+    CALL PRINT_CHAR
+    LDI R0, 32 ; ' '
+    CALL PRINT_CHAR
+    LDI R0, 73 ; I
+    CALL PRINT_CHAR
+    LDI R0, 78 ; N
+    CALL PRINT_CHAR
+    LDI R0, 68 ; D
+    CALL PRINT_CHAR
+    LDI R0, 69 ; E
+    CALL PRINT_CHAR
+    LDI R0, 88 ; X
+    CALL PRINT_CHAR
+
+    ; Halts RUN mode on error
+    LDI R0, 0
+    ST 0x280C, R0
+    RET
 
 CMD_ERROR:
     LDI R0, 1
