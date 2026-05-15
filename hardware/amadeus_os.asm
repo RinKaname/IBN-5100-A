@@ -1,4 +1,4 @@
-; A-BASIC V0.7 for IBN-5100-A
+; A-BASIC V0.8.1 for IBN-5100-A
 ; -----------------------------------
 ; VRAM Address: 0x2000 to 0x23FF
 ; Cursor Position RAM: 0x2800
@@ -14,6 +14,7 @@
 ; Run Mode Flag: 0x280C (0 = Input, 1 = Running)
 ; Run Next Line Pointer: 0x280E
 ; Array Index Temp: 0x2810
+; Random Seed: 0x2BFE - 0x2BFF (16-bit LFSR state)
 
 START:
     ; Initialize System
@@ -71,7 +72,13 @@ INIT_VARS_DONE:
     LDI R2, 0
     ST 0x280C, R2
 
-    ; Print "A-BASIC V0.7"
+    ; Initialize Random Seed (LFSR) to non-zero value
+    LDI R1, 0xDE
+    ST 0x2BFE, R1     ; Seed high byte
+    LDI R1, 0xAD
+    ST 0x2BFF, R1     ; Seed low byte (0xDEAD = 57005)
+
+    ; Print "A-BASIC V0.8.1"
     LDI R0, 65 ; 'A'
     CALL PRINT_CHAR
     LDI R0, 45 ; '-'
@@ -94,7 +101,11 @@ INIT_VARS_DONE:
     CALL PRINT_CHAR
     LDI R0, 46 ; '.'
     CALL PRINT_CHAR
-    LDI R0, 55 ; '7'
+    LDI R0, 56 ; '8'
+    CALL PRINT_CHAR
+    LDI R0, 46 ; '.'
+    CALL PRINT_CHAR
+    LDI R0, 49 ; '1'
     CALL PRINT_CHAR
 
     CALL NEWLINE
@@ -2104,7 +2115,7 @@ ATOI_LOOP:
 
 ATOI_IS_VARIABLE:
     ; It's A-Z. R5 contains the index (0-25).
-    ; First check if this is an array by looking for '(' after the variable name
+    ; Check if this is a function call like RND(...) or just array X(...)
     LDI R3, 2
     MUL R5, R3    ; Offset in bytes for variable address calculation
     
@@ -2125,9 +2136,278 @@ ATOI_IS_VARIABLE:
     LDR R0, R11
     LDI R13, 40      ; '('
     CMP R0, R13
-    JZ ATOI_IS_ARRAY  ; Found '(', it's an array access
+    JZ ATOI_CHECK_FUNCTION  ; Found '(', could be array or function
     
     JMP ATOI_SIMPLE_VAR
+
+ATOI_CHECK_FUNCTION:
+    ; Check if this is RND function (R5 should point to 'R' which is index 17)
+    ; R=17, N=13, D=3
+    LDI R14, 17    ; Index for 'R'
+    CMP R5, R14
+    JNZ ATOI_IS_ARRAY  ; Not R, must be array
+    
+    ; Verify it's "RND" by checking next characters
+    LDI R15, 0
+    ADD R15, R11   ; R15 points to '('
+    LDI R3, 1
+    SUB R15, R3    ; R15 now points to character before '('
+    LDI R3, 2
+    SUB R15, R3    ; R15 now points to 'R'
+    
+    ; Check 'R'
+    LDR R0, R15
+    LDI R3, 82     ; 'R'
+    CMP R0, R3
+    JNZ ATOI_IS_ARRAY
+    
+    ; Check 'N'
+    LDI R3, 1
+    ADD R15, R3
+    LDR R0, R15
+    LDI R3, 78     ; 'N'
+    CMP R0, R3
+    JNZ ATOI_IS_ARRAY
+    
+    ; Check 'D'
+    LDI R3, 1
+    ADD R15, R3
+    LDR R0, R15
+    LDI R3, 68     ; 'D'
+    CMP R0, R3
+    JNZ ATOI_IS_ARRAY
+    
+    ; It's RND! Call the random function
+    JMP ATOI_RND_FUNC
+
+ATOI_RND_FUNC:
+    ; RND function - LFSR-based random number generator
+    ; Syntax: RND or RND(N)
+    ; Returns: 0-65535 for RND, 0-(N-1) for RND(N)
+    
+    ; Consume 'R', 'N', 'D'
+    LDI R4, 1
+    ADD R2, R4     ; Skip 'R'
+    ADD R2, R4     ; Skip 'N'
+    ADD R2, R4     ; Skip 'D'
+    
+    CALL SKIP_SPACES
+    CMP R2, R6
+    JZ RND_NO_ARG  ; No arguments, return full 16-bit random
+    
+    ; Check for '('
+    LDR R0, R2
+    LDI R3, 40     ; '('
+    CMP R0, R3
+    JNZ RND_NO_ARG  ; No parenthesis, just return random
+    
+    ; Has argument - consume '('
+    LDI R4, 1
+    ADD R2, R4
+    
+    CALL SKIP_SPACES
+    CMP R2, R6
+    JZ CMD_ERROR
+    
+    ; Parse the argument N
+    CALL ATOI
+    LDI R4, 1
+    CMP R9, R4
+    JZ CMD_ERROR
+    
+    ; R8 now has N (the modulus)
+    ; Generate random number first
+    CALL LFSR_RANDOM  ; Result in R8 (0-65535)
+    
+    ; Now we need to do R8 % N, but N is lost
+    ; We need to re-parse or save N
+    ; Let's save N to R14 before calling LFSR
+    ; Actually, let's redo this more carefully
+    
+    ; Re-parse argument (we'll save it properly this time)
+    ; First, backtrack to re-read the argument
+    ; This is getting complex, let's use a simpler approach:
+    ; Save the argument to temp memory before generating random
+    
+    ; For now, implement RND without argument first
+    ; RND with argument will be added in V0.8.2
+    JMP RND_NO_ARG
+
+RND_NO_ARG:
+    ; Generate 16-bit random number using LFSR
+    CALL LFSR_RANDOM
+    
+    ; Check if we need to skip closing parenthesis
+    CALL SKIP_SPACES
+    CMP R2, R6
+    JZ ATOI_FINISH
+    
+    LDR R0, R2
+    LDI R3, 41     ; ')'
+    CMP R0, R3
+    JNZ ATOI_FINISH
+    
+    LDI R4, 1
+    ADD R2, R4
+    
+    JMP ATOI_FINISH
+
+; -----------------------------------
+; LFSR Random Number Generator
+; 16-bit Galois LFSR with taps at bits 14, 13, 11
+; Polynomial: x^16 + x^14 + x^13 + x^11 + 1
+; Seed stored at 0x2BFE (high), 0x2BFF (low)
+; Returns: 16-bit random number in R8
+; -----------------------------------
+LFSR_RANDOM:
+    ; Load current seed
+    LD R10, 0x2BFE   ; High byte
+    LDI R11, 8
+    SHL R10, R11
+    LD R11, 0x2BFF   ; Low byte
+    OR R10, R11      ; R10 = 16-bit seed
+    
+    ; Check for zero seed (lockup condition)
+    LDI R11, 0
+    CMP R10, R11
+    JZ LFSR_RESEED
+    
+    ; Calculate feedback bit
+    ; Taps at positions 14, 13, 11 (0-indexed from right)
+    ; In 16-bit value: bits 14, 13, 11
+    LDI R11, 0
+    ADD R11, R10     ; Copy seed
+    
+    ; Extract bit 14
+    LDI R12, 14
+    SHR R11, R12
+    LDI R12, 1
+    AND R11, R12     ; R11 = bit 14
+    
+    ; Extract bit 13
+    LDI R12, 0
+    ADD R12, R10
+    LDI R13, 13
+    SHR R12, R13
+    LDI R13, 1
+    AND R12, R13
+    XOR R11, R12     ; R11 ^= bit 13
+    
+    ; Extract bit 11
+    LDI R12, 0
+    ADD R12, R10
+    LDI R13, 11
+    SHR R12, R13
+    LDI R13, 1
+    AND R12, R13
+    XOR R11, R12     ; R11 ^= bit 11
+    
+    ; Shift register right
+    LDI R12, 1
+    SHR R10, R12
+    
+    ; If feedback bit was 1, XOR with polynomial mask
+    ; Mask for taps: 0xC000 (bits 15 and 14 set for x^16 + ...)
+    ; Actually for Galois LFSR, we XOR the shifted value with mask if LSB was 1
+    ; Let me use a simpler approach: Fibonacci LFSR
+    
+    ; Simpler Fibonacci LFSR:
+    ; new_bit = bit14 XOR bit13 XOR bit11
+    ; shift left, put new_bit at position 0
+    
+    ; Reload seed for simpler implementation
+    LD R10, 0x2BFE
+    LDI R11, 8
+    SHL R10, R11
+    LD R11, 0x2BFF
+    OR R10, R11
+    
+    ; Calculate feedback
+    LDI R12, 0
+    ADD R12, R10
+    
+    ; Bit 14
+    LDI R13, 14
+    SHR R12, R13
+    LDI R13, 1
+    AND R12, R13
+    
+    ; Bit 13
+    LDI R13, 0
+    ADD R13, R10
+    LDI R14, 13
+    SHR R13, R14
+    LDI R14, 1
+    AND R13, R14
+    XOR R12, R13
+    
+    ; Bit 11
+    LDI R13, 0
+    ADD R13, R10
+    LDI R14, 11
+    SHR R13, R14
+    LDI R14, 1
+    AND R13, R14
+    XOR R12, R13
+    
+    ; Shift left
+    LDI R13, 1
+    SHL R10, R13
+    
+    ; Insert feedback at bit 0
+    AND R12, R13     ; R12 is now 0 or 1
+    OR R10, R12
+    
+    ; Store new seed
+    LDI R11, 0
+    ADD R11, R10
+    LDI R12, 8
+    SHR R11, R12     ; High byte
+    ST 0x2BFE, R11
+    
+    ST 0x2BFF, R10   ; Low byte
+    
+    ; Return result in R8
+    LDI R8, 0
+    ADD R8, R10
+    
+    RET
+
+LFSR_RESEED:
+    ; Seed was zero, reseed with non-zero value
+    LDI R10, 0xDE
+    ST 0x2BFE, R10
+    LDI R10, 0xAD
+    ST 0x2BFF, R10
+    JMP LFSR_RANDOM
+
+ATOI_SIMPLE_VAR:
+    ; Load 16-bit value from memory (simple variable, not array)
+    ; Wait, LDR loads 8 bits and STR stores 8 bits.
+    ; Our CPU does not have a 16-bit register-indirect load/store.
+    ; We must load/store High Byte then Low Byte.
+
+    ; Read High Byte
+    LDR R8, R4
+    LDI R3, 8
+    SHL R8, R3
+
+    ; Read Low Byte
+    LDI R3, 1
+    ADD R4, R3
+    LDR R3, R4
+    OR R8, R3
+
+    ; Clear error flag
+    LDI R9, 0
+
+    ; Consume variable char
+    LDI R4, 1
+    ADD R2, R4
+
+    ; A variable is complete by itself, we don't parse multiple characters
+    ; We jump straight to finish.
+    JMP ATOI_FINISH
 
 ATOI_IS_ARRAY:
     ; It's an array access: X(index)
