@@ -364,11 +364,11 @@ OS_LOOP_CMD_DISPATCH:
     LDI R0, 0
     ST 0x2806, R0
 
-    ; Check for CLS
+    ; Check for CLS or CSAVE/CLOAD
     LDR R0, R2
     LDI R4, 67      ; 'C'
     CMP R0, R4
-    JZ CMD_CHECK_CLS
+    JZ CMD_CHECK_CLS_CSAVE
 
     ; Check for PRINT
     LDI R4, 80      ; 'P'
@@ -1139,15 +1139,23 @@ LET_EQUALS_OK:
     ; Now parse expression
     JMP CMD_MATH
 
-CMD_CHECK_CLS:
+CMD_CHECK_CLS_CSAVE:
     LDI R4, 1
     ADD R2, R4
     LDR R0, R2
-    LDI R5, 76
+    
+    ; Check for 'L' (CLS) or 'S' (CSAVE/CLOAD)
+    LDI R5, 76      ; 'L'
     CMP R0, R5
-    JZ CMD_CHECK_CLS_S
+    JZ CMD_CHECK_CLS_L
+    
+    LDI R5, 83      ; 'S'
+    CMP R0, R5
+    JZ CMD_CHECK_CSAVE_CLOAD
+    
     JMP CMD_ERROR
-CMD_CHECK_CLS_S:
+
+CMD_CHECK_CLS_L:
     LDI R4, 1
     ADD R2, R4
     LDR R0, R2
@@ -1155,6 +1163,86 @@ CMD_CHECK_CLS_S:
     CMP R0, R5
     JZ CMD_DO_CLS
     JMP CMD_ERROR
+
+CMD_CHECK_CSAVE_CLOAD:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    
+    ; Check for 'A' (CSAVE) or 'L' (CLOAD)
+    LDI R5, 65      ; 'A'
+    CMP R0, R5
+    JZ CMD_CHECK_CSAVE_V
+    
+    LDI R5, 76      ; 'L'
+    CMP R0, R5
+    JZ CMD_CHECK_CLOAD_O
+    
+    JMP CMD_ERROR
+
+CMD_CHECK_CSAVE_V:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 86      ; 'V'
+    CMP R0, R5
+    JZ CMD_CHECK_CSAVE_E
+    JMP CMD_ERROR
+
+CMD_CHECK_CSAVE_E:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 69      ; 'E'
+    CMP R0, R5
+    JZ CMD_CHECK_CSAVE_SPC
+    JMP CMD_ERROR
+
+CMD_CHECK_CSAVE_SPC:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 32      ; Space
+    CMP R0, R5
+    JZ CMD_DO_CSAVE
+    JMP CMD_ERROR
+
+CMD_CHECK_CLOAD_O:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 79      ; 'O'
+    CMP R0, R5
+    JZ CMD_CHECK_CLOAD_A
+    JMP CMD_ERROR
+
+CMD_CHECK_CLOAD_A:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 65      ; 'A'
+    CMP R0, R5
+    JZ CMD_CHECK_CLOAD_D
+    JMP CMD_ERROR
+
+CMD_CHECK_CLOAD_D:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 68      ; 'D'
+    CMP R0, R5
+    JZ CMD_CHECK_CLOAD_SPC
+    JMP CMD_ERROR
+
+CMD_CHECK_CLOAD_SPC:
+    LDI R4, 1
+    ADD R2, R4
+    LDR R0, R2
+    LDI R5, 32      ; Space
+    CMP R0, R5
+    JZ CMD_DO_CLOAD
+    JMP CMD_ERROR
+
 CMD_DO_CLS:
     CALL CLEAR_SCREEN
     RET
@@ -2477,6 +2565,279 @@ CMD_ERROR:
     RET
 
 CMD_DONE:
+    RET
+
+; -----------------------------------
+; CSAVE Command - Save Program to Tape
+; Syntax: CSAVE
+; Saves program from 0x3000 to current free memory pointer
+; -----------------------------------
+CMD_DO_CSAVE:
+    ; Turn on tape motor
+    LDI R0, 0x01      ; TAPE_CMD_MOTOR_ON
+    ST 0x1012, R0     ; TAPE_CMD
+    
+    ; Wait for motor warm-up (simple delay loop)
+    LDI R1, 2000
+CSAVE_MOTOR_WAIT:
+    LDI R2, 1
+    SUB R1, R2
+    LDI R2, 0
+    CMP R1, R2
+    JNZ CSAVE_MOTOR_WAIT
+    
+    ; Rewind tape first
+    LDI R0, 0x40      ; TAPE_CMD_REWIND
+    ST 0x1012, R0
+    
+    ; Wait for rewind
+    LDI R1, 1000
+CSAVE_REWIND_WAIT:
+    LDI R2, 1
+    SUB R1, R2
+    LDI R2, 0
+    CMP R1, R2
+    JNZ CSAVE_REWIND_WAIT
+    
+    ; Get program start pointer (0x280A)
+    LD R3, 0x280A
+    LDI R4, 0
+    CMP R3, R4
+    JZ CSAVE_EMPTY    ; No program to save
+    
+    ; Get free memory pointer (0x2808)
+    LD R5, 0x2808
+    
+    ; Calculate program length
+    LDI R6, 0
+    ADD R6, R5
+    SUB R6, R3        ; R6 = length
+    
+    ; Save length first (2 bytes)
+    LDI R7, 0
+    ADD R7, R6
+    LDI R8, 8
+    SHR R7, R8        ; High byte
+    LDI R0, 0
+    ADD R0, R7
+    ST 0x1011, R0     ; TAPE_DATA
+    
+    LDI R0, 0x20      ; TAPE_CMD_WRITE
+    ST 0x1012, R0
+    
+    ; Wait for write
+    LDI R1, 20
+CSAVE_LEN_HI_WAIT:
+    LD R2, 0x1013
+    CMP R2, R1
+    JNZ CSAVE_LEN_HI_WAIT
+    
+    ; Low byte
+    LDI R7, 0
+    ADD R7, R6
+    LDI R0, 0
+    ADD R0, R7
+    ST 0x1011, R0
+    
+    LDI R0, 0x20      ; TAPE_CMD_WRITE
+    ST 0x1012, R0
+    
+    ; Wait for write
+    LDI R1, 20
+CSAVE_LEN_LO_WAIT:
+    LD R2, 0x1013
+    CMP R2, R1
+    JNZ CSAVE_LEN_LO_WAIT
+    
+    ; Now save each byte of the program
+    LDI R7, 0
+    ADD R7, R3        ; R7 = current read address
+CSAVE_LOOP:
+    CMP R7, R5
+    JZ CSAVE_DONE     ; Reached end
+    
+    LDR R0, R7        ; Read byte from program memory
+    ST 0x1011, R0     ; TAPE_DATA
+    
+    LDI R1, 0x20      ; TAPE_CMD_WRITE
+    ST 0x1012, R1
+    
+    ; Wait for write complete
+    LDI R1, 20
+CSAVE_BYTE_WAIT:
+    LD R2, 0x1013
+    CMP R2, R1
+    JNZ CSAVE_BYTE_WAIT
+    
+    LDI R1, 1
+    ADD R7, R1
+    JMP CSAVE_LOOP
+    
+CSAVE_DONE:
+    ; Turn off motor
+    LDI R0, 0x02      ; TAPE_CMD_MOTOR_OFF
+    ST 0x1012, R0
+    
+    ; Print "OK"
+    LDI R0, 79        ; 'O'
+    CALL PRINT_CHAR
+    LDI R0, 75        ; 'K'
+    CALL PRINT_CHAR
+    CALL NEWLINE
+    
+    RET
+    
+CSAVE_EMPTY:
+    ; Turn off motor
+    LDI R0, 0x02
+    ST 0x1012, R0
+    
+    ; Print "EMPTY"
+    LDI R0, 69        ; 'E'
+    CALL PRINT_CHAR
+    LDI R0, 77        ; 'M'
+    CALL PRINT_CHAR
+    LDI R0, 80        ; 'P'
+    CALL PRINT_CHAR
+    LDI R0, 84        ; 'T'
+    CALL PRINT_CHAR
+    LDI R0, 89        ; 'Y'
+    CALL PRINT_CHAR
+    CALL NEWLINE
+    
+    RET
+
+; -----------------------------------
+; CLOAD Command - Load Program from Tape
+; Syntax: CLOAD
+; Loads program into 0x3000
+; -----------------------------------
+CMD_DO_CLOAD:
+    ; Turn on tape motor
+    LDI R0, 0x01      ; TAPE_CMD_MOTOR_ON
+    ST 0x1012, R0
+    
+    ; Wait for motor warm-up
+    LDI R1, 2000
+CLOAD_MOTOR_WAIT:
+    LDI R2, 1
+    SUB R1, R2
+    LDI R2, 0
+    CMP R1, R2
+    JNZ CLOAD_MOTOR_WAIT
+    
+    ; Rewind tape first
+    LDI R0, 0x40      ; TAPE_CMD_REWIND
+    ST 0x1012, R0
+    
+    ; Wait for rewind
+    LDI R1, 1000
+CLOAD_REWIND_WAIT:
+    LDI R2, 1
+    SUB R1, R2
+    LDI R2, 0
+    CMP R1, R2
+    JNZ CLOAD_REWIND_WAIT
+    
+    ; Read length (2 bytes)
+    LDI R0, 0x10      ; TAPE_CMD_READ
+    ST 0x1012, R0
+    
+    ; Wait for read
+    LDI R1, 10
+CLOAD_LEN_HI_WAIT:
+    LD R2, 0x1013
+    CMP R2, R1
+    JNZ CLOAD_LEN_HI_WAIT
+    
+    LD R3, 0x1011     ; High byte of length
+    LDI R4, 8
+    SHL R3, R4
+    
+    LDI R0, 0x10      ; TAPE_CMD_READ
+    ST 0x1012, R0
+    
+    ; Wait for read
+    LDI R1, 10
+CLOAD_LEN_LO_WAIT:
+    LD R2, 0x1013
+    CMP R2, R1
+    JNZ CLOAD_LEN_LO_WAIT
+    
+    LD R5, 0x1011     ; Low byte of length
+    OR R3, R5         ; R3 = total length
+    
+    LDI R4, 0
+    CMP R3, R4
+    JZ CLOAD_EMPTY    ; No data on tape
+    
+    ; Set program pointers
+    LDI R5, 0x30      ; Start at 0x3000
+    LDI R6, 8
+    SHL R5, R6
+    
+    LDI R7, 0
+    ADD R7, R3
+    ADD R7, R5        ; R7 = end address
+    
+    ; Store free memory pointer
+    ST 0x2808, R7
+    ST 0x280A, R5     ; Program start = 0x3000
+    
+    ; Read each byte
+CLOAD_LOOP:
+    CMP R5, R7
+    JZ CLOAD_DONE
+    
+    LDI R0, 0x10      ; TAPE_CMD_READ
+    ST 0x1012, R0
+    
+    ; Wait for read
+    LDI R1, 10
+CLOAD_BYTE_WAIT:
+    LD R2, 0x1013
+    CMP R2, R1
+    JNZ CLOAD_BYTE_WAIT
+    
+    LD R8, 0x1011     ; Read data
+    STR R5, R8
+    
+    LDI R1, 1
+    ADD R5, R1
+    JMP CLOAD_LOOP
+    
+CLOAD_DONE:
+    ; Turn off motor
+    LDI R0, 0x02      ; TAPE_CMD_MOTOR_OFF
+    ST 0x1012, R0
+    
+    ; Print "OK"
+    LDI R0, 79        ; 'O'
+    CALL PRINT_CHAR
+    LDI R0, 75        ; 'K'
+    CALL PRINT_CHAR
+    CALL NEWLINE
+    
+    RET
+    
+CLOAD_EMPTY:
+    ; Turn off motor
+    LDI R0, 0x02
+    ST 0x1012, R0
+    
+    ; Print "EMPTY"
+    LDI R0, 69        ; 'E'
+    CALL PRINT_CHAR
+    LDI R0, 77        ; 'M'
+    CALL PRINT_CHAR
+    LDI R0, 80        ; 'P'
+    CALL PRINT_CHAR
+    LDI R0, 84        ; 'T'
+    CALL PRINT_CHAR
+    LDI R0, 89        ; 'Y'
+    CALL PRINT_CHAR
+    CALL NEWLINE
+    
     RET
 
 ; -----------------------------------

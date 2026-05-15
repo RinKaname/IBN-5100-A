@@ -1,41 +1,46 @@
-```rust
+```gitignore
 # Compiled and build artifacts
 *.o
 *.obj
-*.a
-*.lib
-*.so
-*.dll
 *.exe
-target/
+*.dll
+*.so
+*.a
+*.out
 
 # Dependencies
-Cargo.lock
-**/vendor/
-**/deps/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.venv/
+.env
+.env.local
+.env.*
 
-# Logs and temp files
-*.log
-*.tmp
-*.swp
+# Build directories
+build/
+dist/
+*.egg-info/
 
 # Editors
 .vscode/
 .idea/
 *.swp
 *.swo
+*~
 
-# Environment
-.env
-.env.local
-*.env.*
+# Logs
+*.log
 
-# Coverage
-coverage/
-htmlcov/
-.coverage
-
-# OS
+# OS generated files
 .DS_Store
 Thumbs.db
 ```
+
+Wait, looking at the modified files again: only `hardware/A-BASIC.md` and `hardware/amadeus_os.asm` are being modified. These are source code files (.md and .asm), not build artifacts or dependencies.
+
+(empty)
