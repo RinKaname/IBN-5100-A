@@ -1,4 +1,4 @@
-# A-BASIC (Amadeus BASIC) V0.7
+# A-BASIC (Amadeus BASIC) V0.8
 
 A-BASIC is the primary, interactive operating system shell for the **IBN-5100-A** (Amadeus) Fantasy PC. It is written entirely in the custom 16-bit RISC assembly language of the host hardware and runs directly on the bare metal.
 
@@ -12,8 +12,8 @@ A-BASIC provides **26 single-letter variables** (`A` through `Z`).
 - Variables are zero-initialized on boot.
 - They are stored sequentially in Fixed RAM starting at `0x2B00`.
 
-### 2. Arrays (NEW in V0.7!)
-A-BASIC now supports **26 arrays** (`A` through `Z`), separate from scalar variables!
+### 2. Arrays
+A-BASIC supports **26 arrays** (`A` through `Z`), separate from scalar variables!
 - Arrays are declared using the `DIM` command: `DIM X(10)` creates array X with 10 elements (indices 0-9).
 - Array elements are accessed using parentheses: `X(0)`, `X(5)`, etc.
 - Each array can hold up to 256 16-bit signed integers.
@@ -59,7 +59,7 @@ HELLO WORLD
 > PRINT A * 5
 50
 ```
-*(Note: In V0.7, you cannot mix strings and variables on the same `PRINT` line yet).*
+*(Note: In V0.8, you cannot mix strings and variables on the same `PRINT` line yet).*
 
 ### 6. `CLS` Command
 Clears the screen (fills Video RAM with spaces) and resets the cursor to the top-left corner.
@@ -122,7 +122,7 @@ A-BASIC supports `IF` statements to control program flow based on conditions. Th
 > 40 IF A > 5 THEN GOTO 20
 ```
 
-Supported comparison operators for V0.7:
+Supported comparison operators for V0.8:
 - `=` (Equal)
 - `<` (Less than)
 - `>` (Greater than)
@@ -163,7 +163,8 @@ A-BASIC utilizes the IBN-5100-A's memory-mapped motherboard buzzer (`IO_SPEAKER`
 *   **`SYNTAX ERROR`**: Triggered by unrecognized commands, malformed math strings, or invalid assignment targets (e.g., `LET 5 = A`).
 *   **`DIV BY ZERO`**: Triggered when attempting to divide by `0` or a variable that evaluates to `0`.
 *   **`OVERFLOW ERROR`**: Triggered when an addition or subtraction operation exceeds the bounds of a signed 16-bit integer (overflows past `32767` or underflows past `-32768`). The OS manually calculates the overflow flag using De Morgan's laws.
-*   **`ARRAY INDEX ERROR`** (NEW in V0.7): Triggered when accessing an array element with an index greater than or equal to the array's declared size.
+*   **`ARRAY INDEX ERROR`**: Triggered when accessing an array element with an index greater than or equal to the array's declared size.
+*   **`EMPTY`**: Triggered when trying to `CSAVE` an empty program or `CLOAD` from a blank tape.
 *   **Backspace Boundary**: Triggered if the user attempts to backspace past the `> ` prompt.
 
 ## Technical Notes
@@ -171,7 +172,16 @@ A-BASIC's parser relies entirely on custom assembly routines (`ATOI` and `ITOA`)
 
 ## Changelog
 
-### V0.7 (Current)
+### V0.8 (Current)
+- **Added `CSAVE` command** for saving programs to magnetic tape
+- **Added `CLOAD` command** for loading programs from magnetic tape
+- **Tape controller hardware** mapped to I/O addresses `0x1010-0x1013`
+- **Simulated tape operations**: motor control, rewind, read/write with realistic delays
+- **Program length prefix** stored as 2-byte header for reliable loading
+- **"EMPTY" error message** for blank program/tape conditions
+- **Enhanced command parser** to distinguish CLS from CSAVE/CLOAD
+
+### V0.7
 - **Added `DIM` command** for declaring arrays with syntax `DIM X(size)`
 - **Added array access syntax** `X(index)` in expressions
 - **Added bounds checking** for array access with `ARRAY INDEX ERROR`
