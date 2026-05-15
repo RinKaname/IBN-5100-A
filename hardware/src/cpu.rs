@@ -1,57 +1,8 @@
 // IBN-5100-A Core Architecture
 // A fictional 16-bit processor inspired by the IBM PALM architecture
 
-use bitflags::bitflags;
 use crate::bus::Bus;
-
-bitflags! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct StatusFlags: u8 {
-        const ZERO     = 0b0000_0001; // Z Flag: Result is zero
-        const CARRY    = 0b0000_0010; // C Flag: Arithmetic carry/borrow
-        const SIGN     = 0b0000_0100; // S Flag: Result is negative
-        const OVERFLOW = 0b0000_1000; // O Flag: Arithmetic overflow
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Instruction {
-    NOP,               // No Operation
-    HLT,               // Halt Execution
-    LDI(usize, u8),    // Load Immediate to Register (Reg, Imm8)
-    ADD(usize, usize), // Add Register to Register (Rd, Rs)
-
-    // ALU Math/Logic (Register to Register: Rd, Rs)
-    SUB(usize, usize), // Subtract (Rd = Rd - Rs)
-    OR(usize, usize),  // Bitwise OR (Rd = Rd | Rs)
-    XOR(usize, usize), // Bitwise XOR (Rd = Rd ^ Rs)
-    SHL(usize, usize), // Shift Left (Rd = Rd << Rs)
-    SHR(usize, usize), // Shift Right Logical (Rd = Rd >> Rs)
-    CMP(usize, usize), // Compare (Like SUB, but only sets flags, doesn't store result)
-    MUL(usize, usize), // Multiply (Rd = Rd * Rs)
-    DIV(usize, usize), // Divide (Rd = Rd / Rs)
-
-    // Memory Instructions (32-bit: Opcode + 16-bit Immediate Address)
-    LD(usize, u16),    // Load from immediate 16-bit address to Register (Reg, Addr16)
-    ST(u16, usize),    // Store Register to immediate 16-bit address (Addr16, Reg)
-
-    // Register Indirect Memory Instructions (16-bit)
-    LDR(usize, usize), // Load 8-bit byte from address in Rs to Rd (Rd = MEM[Rs])
-    STR(usize, usize), // Store 8-bit byte from Rd to address in Rs (MEM[Rd] = Rs)
-
-    // Control Flow (32-bit: Opcode + 16-bit Immediate Address)
-    JMP(u16),          // Jump to immediate 16-bit address (Addr16)
-    JZ(u16),           // Jump if Zero flag is set (Addr16)
-    CALL(u16),         // Call Subroutine at immediate 16-bit address (Addr16)
-    RET,               // Return from Subroutine (16-bit instruction)
-
-    // Interrupts
-    EI,                // Enable Interrupts
-    DI,                // Disable Interrupts
-    IRET,              // Interrupt Return (Restore PC and Flags from Stack)
-
-    UNKNOWN(u16),      // Unknown Opcode
-}
+pub use crate::alu::StatusFlags;
 
 pub struct CPU {
     pub registers: [u16; 16], // 16 General purpose registers (R0-R15)
@@ -104,7 +55,8 @@ impl CPU {
         }
 
         let opcode = self.fetch(bus);
-        let instruction = self.decode(opcode, bus);
+        let mut next_word_fn = || self.fetch(bus);
+        let instruction = crate::instruction::Instruction::decode(opcode, &mut next_word_fn);
         self.execute(instruction, bus);
     }
 
@@ -129,140 +81,8 @@ impl CPU {
         self.cycles += 14;
     }
 
-    // Decode 16-bit opcode into Instruction
-    pub fn decode(&mut self, opcode: u16, bus: &mut Bus) -> Instruction {
-        let op = (opcode & 0xF000) >> 12; // Top 4 bits
-
-        match op {
-            0x0 => {
-                // Special or Control Instructions
-                // LDR format: 0000 1010 DDDD SSSS (0x0A__)
-                // STR format: 0000 1011 DDDD SSSS (0x0B__)
-                let sub_op = (opcode & 0x0F00) >> 8;
-                if sub_op == 0xA {
-                    let rd = ((opcode & 0x00F0) >> 4) as usize;
-                    let rs = (opcode & 0x000F) as usize;
-                    Instruction::LDR(rd, rs)
-                } else if sub_op == 0xB {
-                    let rd = ((opcode & 0x00F0) >> 4) as usize; // Dest Address Reg
-                    let rs = (opcode & 0x000F) as usize;        // Source Data Reg
-                    Instruction::STR(rd, rs)
-                } else {
-                    match opcode {
-                        0x0000 => Instruction::NOP,
-                        0x0FFF => Instruction::HLT,
-                        0x0010 => Instruction::RET,  // Format: 0000 0000 0001 0000
-                        0x0011 => Instruction::EI,   // Format: 0000 0000 0001 0001
-                        0x0012 => Instruction::DI,   // Format: 0000 0000 0001 0010
-                        0x0013 => Instruction::IRET, // Format: 0000 0000 0001 0011
-                        _ => Instruction::UNKNOWN(opcode),
-                    }
-                }
-            }
-            0x1 => {
-                // LOAD IMMEDIATE (LDI R, Imm8)
-                // Format: 0001 RRRR IIII IIII
-                let reg = ((opcode & 0x0F00) >> 8) as usize;
-                let imm = (opcode & 0x00FF) as u8;
-                Instruction::LDI(reg, imm)
-            }
-            0x2 => {
-                // ADD (ADD Rd, Rs)
-                // Format: 0010 DDDD SSSS 0000
-                let rd = ((opcode & 0x0F00) >> 8) as usize;
-                let rs = ((opcode & 0x00F0) >> 4) as usize;
-                Instruction::ADD(rd, rs)
-            }
-            0x3 => {
-                // LOAD FROM ADDRESS (LD R, Addr16) - 32-bit instruction
-                // Format word 1: 0011 RRRR 0000 0000
-                // Format word 2: AAAA AAAA AAAA AAAA
-                let reg = ((opcode & 0x0F00) >> 8) as usize;
-                let addr = self.fetch(bus); // Fetch next 16-bit word as immediate address
-                Instruction::LD(reg, addr)
-            }
-            0x4 => {
-                // STORE TO ADDRESS (ST Addr16, R) - 32-bit instruction
-                // Format word 1: 0100 RRRR 0000 0000
-                // Format word 2: AAAA AAAA AAAA AAAA
-                let reg = ((opcode & 0x0F00) >> 8) as usize;
-                let addr = self.fetch(bus); // Fetch next 16-bit word as immediate address
-                Instruction::ST(addr, reg)
-            }
-            0x5 => {
-                // JUMP UNCONDITIONAL (JMP Addr16) - 32-bit instruction
-                // Format word 1: 0101 0000 0000 0000
-                // Format word 2: AAAA AAAA AAAA AAAA
-                let addr = self.fetch(bus);
-                Instruction::JMP(addr)
-            }
-            0x6 => {
-                // JUMP IF ZERO (JZ Addr16) - 32-bit instruction
-                // Format word 1: 0110 0000 0000 0000
-                // Format word 2: AAAA AAAA AAAA AAAA
-                let addr = self.fetch(bus);
-                Instruction::JZ(addr)
-            }
-            0x7 => {
-                // CALL SUBROUTINE (CALL Addr16) - 32-bit instruction
-                // Format word 1: 0111 0000 0000 0000
-                // Format word 2: AAAA AAAA AAAA AAAA
-                let addr = self.fetch(bus);
-                Instruction::CALL(addr)
-            }
-            0x8 => {
-                // SUB (SUB Rd, Rs)
-                let rd = ((opcode & 0x0F00) >> 8) as usize;
-                let rs = ((opcode & 0x00F0) >> 4) as usize;
-                Instruction::SUB(rd, rs)
-            }
-            0x9 => {
-                // OR (OR Rd, Rs)
-                let rd = ((opcode & 0x0F00) >> 8) as usize;
-                let rs = ((opcode & 0x00F0) >> 4) as usize;
-                Instruction::OR(rd, rs)
-            }
-            0xA => {
-                // XOR (XOR Rd, Rs)
-                let rd = ((opcode & 0x0F00) >> 8) as usize;
-                let rs = ((opcode & 0x00F0) >> 4) as usize;
-                Instruction::XOR(rd, rs)
-            }
-            0xB => {
-                // SHL (SHL Rd, Rs)
-                let rd = ((opcode & 0x0F00) >> 8) as usize;
-                let rs = ((opcode & 0x00F0) >> 4) as usize;
-                Instruction::SHL(rd, rs)
-            }
-            0xC => {
-                // SHR (SHR Rd, Rs)
-                let rd = ((opcode & 0x0F00) >> 8) as usize;
-                let rs = ((opcode & 0x00F0) >> 4) as usize;
-                Instruction::SHR(rd, rs)
-            }
-            0xD => {
-                // CMP (CMP Rd, Rs)
-                let rd = ((opcode & 0x0F00) >> 8) as usize;
-                let rs = ((opcode & 0x00F0) >> 4) as usize;
-                Instruction::CMP(rd, rs)
-            }
-            0xE => {
-                // MUL (MUL Rd, Rs)
-                let rd = ((opcode & 0x0F00) >> 8) as usize;
-                let rs = ((opcode & 0x00F0) >> 4) as usize;
-                Instruction::MUL(rd, rs)
-            }
-            0xF => {
-                // DIV (DIV Rd, Rs)
-                let rd = ((opcode & 0x0F00) >> 8) as usize;
-                let rs = ((opcode & 0x00F0) >> 4) as usize;
-                Instruction::DIV(rd, rs)
-            }
-            _ => Instruction::UNKNOWN(opcode),
-        }
-    }
-
-    pub fn execute(&mut self, instruction: Instruction, bus: &mut Bus) {
+    pub fn execute(&mut self, instruction: crate::instruction::Instruction, bus: &mut Bus) {
+        use crate::instruction::Instruction;
         let cycles_taken = match instruction {
             Instruction::NOP => {
                 // Do nothing
@@ -277,125 +97,59 @@ impl CPU {
                 4 // 4 cycles: fetch, decode, memory write (internal register)
             }
             Instruction::ADD(rd, rs) => {
-                let a = self.registers[rd];
-                let b = self.registers[rs];
-                let (result, carry) = a.overflowing_add(b);
-
-                self.registers[rd] = result;
-
-                // Update Flags
-                self.flags.set(StatusFlags::ZERO, result == 0);
-                self.flags.set(StatusFlags::CARRY, carry);
-                self.flags.set(StatusFlags::SIGN, (result & 0x8000) != 0);
-
-                // Overflow flag: true if both operands have the same sign and the result has a different sign
-                let overflow = ((a ^ result) & (b ^ result) & 0x8000) != 0;
-                self.flags.set(StatusFlags::OVERFLOW, overflow);
-
-                4 // 4 cycles: fetch, decode, read registers, ALU op, write register
+                let (res, flags) = crate::alu::add(self.registers[rd], self.registers[rs]);
+                self.registers[rd] = res;
+                self.flags = flags;
+                4
             }
             Instruction::SUB(rd, rs) => {
-                let a = self.registers[rd];
-                let b = self.registers[rs];
-                let (result, borrow) = a.overflowing_sub(b);
-
-                self.registers[rd] = result;
-
-                self.flags.set(StatusFlags::ZERO, result == 0);
-                self.flags.set(StatusFlags::CARRY, borrow);
-                self.flags.set(StatusFlags::SIGN, (result & 0x8000) != 0);
-
-                let overflow = ((a ^ b) & (a ^ result) & 0x8000) != 0;
-                self.flags.set(StatusFlags::OVERFLOW, overflow);
-
+                let (res, flags) = crate::alu::sub(self.registers[rd], self.registers[rs]);
+                self.registers[rd] = res;
+                self.flags = flags;
                 4
             }
             Instruction::OR(rd, rs) => {
-                let result = self.registers[rd] | self.registers[rs];
-                self.registers[rd] = result;
-                self.flags.set(StatusFlags::ZERO, result == 0);
-                self.flags.set(StatusFlags::SIGN, (result & 0x8000) != 0);
-                self.flags.set(StatusFlags::CARRY, false);
-                self.flags.set(StatusFlags::OVERFLOW, false);
+                let (res, flags) = crate::alu::or(self.registers[rd], self.registers[rs]);
+                self.registers[rd] = res;
+                self.flags = flags;
                 4
             }
             Instruction::XOR(rd, rs) => {
-                let result = self.registers[rd] ^ self.registers[rs];
-                self.registers[rd] = result;
-                self.flags.set(StatusFlags::ZERO, result == 0);
-                self.flags.set(StatusFlags::SIGN, (result & 0x8000) != 0);
-                self.flags.set(StatusFlags::CARRY, false);
-                self.flags.set(StatusFlags::OVERFLOW, false);
+                let (res, flags) = crate::alu::xor(self.registers[rd], self.registers[rs]);
+                self.registers[rd] = res;
+                self.flags = flags;
                 4
             }
             Instruction::SHL(rd, rs) => {
                 // Shift amount is usually taken from bottom bits
                 let shift_amt = self.registers[rs] & 0x000F;
-                let (result, _carry) = self.registers[rd].overflowing_shl(shift_amt as u32);
-                self.registers[rd] = result;
-                self.flags.set(StatusFlags::ZERO, result == 0);
-                self.flags.set(StatusFlags::SIGN, (result & 0x8000) != 0);
-                // Not perfectly accurate to real CPUs for CARRY/OVERFLOW on shifts, but functional
-                self.flags.set(StatusFlags::CARRY, false);
-                self.flags.set(StatusFlags::OVERFLOW, false);
+                let (res, flags) = crate::alu::shl(self.registers[rd], shift_amt);
+                self.registers[rd] = res;
+                self.flags = flags;
                 4
             }
             Instruction::SHR(rd, rs) => {
                 let shift_amt = self.registers[rs] & 0x000F;
-                let (result, _carry) = self.registers[rd].overflowing_shr(shift_amt as u32);
-                self.registers[rd] = result;
-                self.flags.set(StatusFlags::ZERO, result == 0);
-                self.flags.set(StatusFlags::SIGN, (result & 0x8000) != 0);
-                self.flags.set(StatusFlags::CARRY, false);
-                self.flags.set(StatusFlags::OVERFLOW, false);
+                let (res, flags) = crate::alu::shr(self.registers[rd], shift_amt);
+                self.registers[rd] = res;
+                self.flags = flags;
                 4
             }
             Instruction::CMP(rd, rs) => {
-                let a = self.registers[rd];
-                let b = self.registers[rs];
-                let (result, borrow) = a.overflowing_sub(b);
-
-                // Does NOT store result in Rd
-                self.flags.set(StatusFlags::ZERO, result == 0);
-                self.flags.set(StatusFlags::CARRY, borrow);
-                self.flags.set(StatusFlags::SIGN, (result & 0x8000) != 0);
-                let overflow = ((a ^ b) & (a ^ result) & 0x8000) != 0;
-                self.flags.set(StatusFlags::OVERFLOW, overflow);
+                self.flags = crate::alu::cmp(self.registers[rd], self.registers[rs]);
                 4
             }
             Instruction::MUL(rd, rs) => {
-                let a = self.registers[rd] as u32;
-                let b = self.registers[rs] as u32;
-                let result = a * b; // 32-bit result
-
-                // Store bottom 16 bits in Rd
-                self.registers[rd] = (result & 0xFFFF) as u16;
-
-                self.flags.set(StatusFlags::ZERO, self.registers[rd] == 0);
-                self.flags.set(StatusFlags::SIGN, (self.registers[rd] & 0x8000) != 0);
-                // Carry is often set if the result doesn't fit in 16 bits
-                self.flags.set(StatusFlags::CARRY, result > 0xFFFF);
-                self.flags.set(StatusFlags::OVERFLOW, false);
-
-                12 // Multiplication is typically slower
+                let (res, flags) = crate::alu::mul(self.registers[rd], self.registers[rs]);
+                self.registers[rd] = res;
+                self.flags = flags;
+                12
             }
             Instruction::DIV(rd, rs) => {
-                let divisor = self.registers[rs];
-                if divisor == 0 {
-                    // Divide by Zero exception (simplistic handling: just clear reg and set flags)
-                    self.registers[rd] = 0;
-                    self.flags.set(StatusFlags::ZERO, true);
-                    self.flags.set(StatusFlags::CARRY, true); // Use carry as error indicator
-                    self.flags.set(StatusFlags::OVERFLOW, true);
-                } else {
-                    let result = self.registers[rd] / divisor;
-                    self.registers[rd] = result;
-                    self.flags.set(StatusFlags::ZERO, result == 0);
-                    self.flags.set(StatusFlags::SIGN, (result & 0x8000) != 0);
-                    self.flags.set(StatusFlags::CARRY, false);
-                    self.flags.set(StatusFlags::OVERFLOW, false);
-                }
-                16 // Division is very slow
+                let (res, flags) = crate::alu::div(self.registers[rd], self.registers[rs]);
+                self.registers[rd] = res;
+                self.flags = flags;
+                16
             }
             Instruction::LD(reg, addr) => {
                 // Load 16-bit value from memory (Big-Endian)
