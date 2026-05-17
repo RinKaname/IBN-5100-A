@@ -78,9 +78,7 @@ impl Display {
                 let px_x = x + col;
                 let px_y = y + row;
 
-                if px_x < WIDTH && px_y < HEIGHT {
-                    self.buffer[px_y * WIDTH + px_x] = if is_on { COLOR_ON } else { COLOR_OFF };
-                }
+                self.buffer[px_y * WIDTH + px_x] = if is_on { COLOR_ON } else { COLOR_OFF };
             }
         }
     }
