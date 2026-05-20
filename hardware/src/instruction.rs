@@ -158,3 +158,111 @@ impl Instruction {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A dummy next_word function for testing instructions that don't need it
+    fn dummy_next_word() -> u16 {
+        panic!("next_word_fn should not be called for 16-bit instructions");
+    }
+
+    #[test]
+    fn test_decode_basic_16bit() {
+        let mut dw = || dummy_next_word();
+        assert_eq!(Instruction::decode(0x0000, &mut dw), Instruction::NOP);
+        assert_eq!(Instruction::decode(0x0FFF, &mut dw), Instruction::HLT);
+        assert_eq!(Instruction::decode(0x0010, &mut dw), Instruction::RET);
+        assert_eq!(Instruction::decode(0x0011, &mut dw), Instruction::EI);
+        assert_eq!(Instruction::decode(0x0012, &mut dw), Instruction::DI);
+        assert_eq!(Instruction::decode(0x0013, &mut dw), Instruction::IRET);
+    }
+
+    #[test]
+    fn test_decode_ldi() {
+        let mut dw = || dummy_next_word();
+        // LDI: 0x1RII where R is reg and II is imm8
+        // 0x1A42 -> R=10, Imm=0x42
+        assert_eq!(Instruction::decode(0x1A42, &mut dw), Instruction::LDI(10, 0x42));
+        assert_eq!(Instruction::decode(0x10FF, &mut dw), Instruction::LDI(0, 0xFF));
+    }
+
+    #[test]
+    fn test_decode_alu() {
+        let mut dw = || dummy_next_word();
+        // ALU ops: Opcode | Rd | Rs | ...
+        // ADD: 0x2
+        assert_eq!(Instruction::decode(0x2340, &mut dw), Instruction::ADD(3, 4));
+        // SUB: 0x8
+        assert_eq!(Instruction::decode(0x8560, &mut dw), Instruction::SUB(5, 6));
+        // OR: 0x9
+        assert_eq!(Instruction::decode(0x9780, &mut dw), Instruction::OR(7, 8));
+        // XOR: 0xA
+        assert_eq!(Instruction::decode(0xA9A0, &mut dw), Instruction::XOR(9, 10));
+        // SHL: 0xB
+        assert_eq!(Instruction::decode(0xBBC0, &mut dw), Instruction::SHL(11, 12));
+        // SHR: 0xC
+        assert_eq!(Instruction::decode(0xCDE0, &mut dw), Instruction::SHR(13, 14));
+        // CMP: 0xD
+        assert_eq!(Instruction::decode(0xDF00, &mut dw), Instruction::CMP(15, 0));
+        // MUL: 0xE
+        assert_eq!(Instruction::decode(0xE120, &mut dw), Instruction::MUL(1, 2));
+        // DIV: 0xF
+        assert_eq!(Instruction::decode(0xF340, &mut dw), Instruction::DIV(3, 4));
+    }
+
+    #[test]
+    fn test_decode_ldr_str() {
+        let mut dw = || dummy_next_word();
+        // LDR: 0x0A__ -> 0000 1010 DDDD SSSS
+        assert_eq!(Instruction::decode(0x0A56, &mut dw), Instruction::LDR(5, 6));
+        // STR: 0x0B__ -> 0000 1011 DDDD SSSS
+        assert_eq!(Instruction::decode(0x0B78, &mut dw), Instruction::STR(7, 8));
+    }
+
+    #[test]
+    fn test_decode_32bit() {
+        // For 32-bit instructions, next_word_fn should be called exactly once
+
+        // LD: 0x3
+        let mut calls = 0;
+        assert_eq!(Instruction::decode(0x3200, &mut || { calls += 1; 0xABCD }), Instruction::LD(2, 0xABCD));
+        assert_eq!(calls, 1);
+
+        // ST: 0x4
+        let mut calls = 0;
+        assert_eq!(Instruction::decode(0x4500, &mut || { calls += 1; 0xABCD }), Instruction::ST(0xABCD, 5));
+        assert_eq!(calls, 1);
+
+        // JMP: 0x5
+        let mut calls = 0;
+        assert_eq!(Instruction::decode(0x5000, &mut || { calls += 1; 0xABCD }), Instruction::JMP(0xABCD));
+        assert_eq!(calls, 1);
+
+        // JZ: 0x6
+        let mut calls = 0;
+        assert_eq!(Instruction::decode(0x6000, &mut || { calls += 1; 0xABCD }), Instruction::JZ(0xABCD));
+        assert_eq!(calls, 1);
+
+        // CALL: 0x7
+        let mut calls = 0;
+        assert_eq!(Instruction::decode(0x7000, &mut || { calls += 1; 0xABCD }), Instruction::CALL(0xABCD));
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn test_decode_unknown() {
+        let mut dw = || dummy_next_word();
+        // Unknown sub-op for 0x0
+        assert_eq!(Instruction::decode(0x0C00, &mut dw), Instruction::UNKNOWN(0x0C00));
+        assert_eq!(Instruction::decode(0x0114, &mut dw), Instruction::UNKNOWN(0x0114));
+
+        // Unknown top-level opcode (none of 0x0..=0xF match anything else since it's an exhaustive enum for op 4 bits,
+        // but any other pattern that might sneak through or future expansion)
+        // Note: op is 4 bits, so 0x0 to 0xF covers all possibilities.
+        // We test any opcode that falls into the catch-all `_ => Instruction::UNKNOWN(opcode)` in the 0x0 match branch.
+        assert_eq!(Instruction::decode(0x00A0, &mut dw), Instruction::UNKNOWN(0x00A0));
+        assert_eq!(Instruction::decode(0x0F00, &mut dw), Instruction::UNKNOWN(0x0F00));
+    }
+}
