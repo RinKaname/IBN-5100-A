@@ -116,7 +116,10 @@ fn main() {
         }
 
         // Draw VRAM to screen
-        display.update_from_vram(&amadeus.bus);
+        if let Err(e) = display.update_from_vram(&amadeus.bus) {
+            eprintln!("Display error: {}", e);
+            break;
+        }
     }
 
     println!("---");
