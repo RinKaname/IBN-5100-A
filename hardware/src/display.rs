@@ -44,14 +44,12 @@ impl Display {
 
     pub fn update_from_vram(&mut self, bus: &Bus) {
         // Read 1KB of VRAM (0x2000 to 0x23FF)
-        let mut vram_idx = 0;
         for row in 0..ROWS {
-            let y = row * CHAR_HEIGHT;
             for col in 0..COLS {
-                let char_code = bus.vram[vram_idx];
-                vram_idx += 1;
+                let vram_addr = 0x2000 + (row * COLS) + col;
+                let char_code = bus.vram[vram_addr as usize - 0x2000];
 
-                self.draw_char(col * CHAR_WIDTH, y, char_code);
+                self.draw_char(col * CHAR_WIDTH, row * CHAR_HEIGHT, char_code);
             }
         }
 
@@ -78,7 +76,9 @@ impl Display {
                 let px_x = x + col;
                 let px_y = y + row;
 
-                self.buffer[px_y * WIDTH + px_x] = if is_on { COLOR_ON } else { COLOR_OFF };
+                if px_x < WIDTH && px_y < HEIGHT {
+                    self.buffer[px_y * WIDTH + px_x] = if is_on { COLOR_ON } else { COLOR_OFF };
+                }
             }
         }
     }
