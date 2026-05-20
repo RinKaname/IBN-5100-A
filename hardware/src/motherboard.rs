@@ -57,3 +57,77 @@ impl Motherboard {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_timer_disabled() {
+        let mut mb = Motherboard::new();
+        // Ensure timer is disabled (IO_TIMER_CONTROL = 0)
+        mb.bus.write_byte(IO_TIMER_CONTROL, 0);
+
+        // Inject a NOP (0x0000) to advance cycles
+        mb.bus.rom[0] = 0x00;
+        mb.bus.rom[1] = 0x00;
+
+        mb.step(); // CPU executes NOP (2 cycles)
+
+        assert_eq!(mb.cpu.pending_interrupt, None);
+    }
+
+    #[test]
+    fn test_timer_enabled_not_enough_cycles() {
+        let mut mb = Motherboard::new();
+        mb.bus.write_byte(IO_TIMER_CONTROL, 1);
+
+        // Set divider to 10
+        mb.bus.write_byte(IO_TIMER_DIVIDER, 0);
+        mb.bus.write_byte(IO_TIMER_DIVIDER + 1, 10);
+
+        // Inject a NOP (2 cycles), which is < 10
+        mb.bus.rom[0] = 0x00;
+        mb.bus.rom[1] = 0x00;
+
+        mb.step();
+
+        assert_eq!(mb.cpu.pending_interrupt, None);
+    }
+
+    #[test]
+    fn test_timer_enabled_interrupt_triggered() {
+        let mut mb = Motherboard::new();
+        mb.bus.write_byte(IO_TIMER_CONTROL, 1);
+
+        // Set divider to 2
+        mb.bus.write_byte(IO_TIMER_DIVIDER, 0);
+        mb.bus.write_byte(IO_TIMER_DIVIDER + 1, 2);
+
+        // Inject NOP which takes 2 cycles
+        mb.bus.rom[0] = 0x00;
+        mb.bus.rom[1] = 0x00;
+
+        mb.step();
+
+        assert_eq!(mb.cpu.pending_interrupt, Some(0x0010));
+    }
+
+    #[test]
+    fn test_timer_divider_zero() {
+        let mut mb = Motherboard::new();
+        mb.bus.write_byte(IO_TIMER_CONTROL, 1);
+
+        // Set divider to 0
+        mb.bus.write_byte(IO_TIMER_DIVIDER, 0);
+        mb.bus.write_byte(IO_TIMER_DIVIDER + 1, 0);
+
+        mb.bus.rom[0] = 0x00;
+        mb.bus.rom[1] = 0x00;
+
+        mb.step();
+
+        // Divider is 0, so no interrupt should happen
+        assert_eq!(mb.cpu.pending_interrupt, None);
+    }
+}
