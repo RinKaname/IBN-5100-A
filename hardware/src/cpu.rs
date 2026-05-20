@@ -93,61 +93,61 @@ impl CPU {
                 2 // 2 cycles for fetch and decode
             }
             Instruction::LDI(reg, imm) => {
-                self.registers[reg] = imm as u16;
+                self.registers[reg & 0xF] = imm as u16;
                 4 // 4 cycles: fetch, decode, memory write (internal register)
             }
             Instruction::ADD(rd, rs) => {
-                let (res, flags) = crate::alu::add(self.registers[rd], self.registers[rs]);
-                self.registers[rd] = res;
+                let (res, flags) = crate::alu::add(self.registers[rd & 0xF], self.registers[rs & 0xF]);
+                self.registers[rd & 0xF] = res;
                 self.flags = flags;
                 4
             }
             Instruction::SUB(rd, rs) => {
-                let (res, flags) = crate::alu::sub(self.registers[rd], self.registers[rs]);
-                self.registers[rd] = res;
+                let (res, flags) = crate::alu::sub(self.registers[rd & 0xF], self.registers[rs & 0xF]);
+                self.registers[rd & 0xF] = res;
                 self.flags = flags;
                 4
             }
             Instruction::OR(rd, rs) => {
-                let (res, flags) = crate::alu::or(self.registers[rd], self.registers[rs]);
-                self.registers[rd] = res;
+                let (res, flags) = crate::alu::or(self.registers[rd & 0xF], self.registers[rs & 0xF]);
+                self.registers[rd & 0xF] = res;
                 self.flags = flags;
                 4
             }
             Instruction::XOR(rd, rs) => {
-                let (res, flags) = crate::alu::xor(self.registers[rd], self.registers[rs]);
-                self.registers[rd] = res;
+                let (res, flags) = crate::alu::xor(self.registers[rd & 0xF], self.registers[rs & 0xF]);
+                self.registers[rd & 0xF] = res;
                 self.flags = flags;
                 4
             }
             Instruction::SHL(rd, rs) => {
                 // Shift amount is usually taken from bottom bits
-                let shift_amt = self.registers[rs] & 0x000F;
-                let (res, flags) = crate::alu::shl(self.registers[rd], shift_amt);
-                self.registers[rd] = res;
+                let shift_amt = self.registers[rs & 0xF] & 0x000F;
+                let (res, flags) = crate::alu::shl(self.registers[rd & 0xF], shift_amt);
+                self.registers[rd & 0xF] = res;
                 self.flags = flags;
                 4
             }
             Instruction::SHR(rd, rs) => {
-                let shift_amt = self.registers[rs] & 0x000F;
-                let (res, flags) = crate::alu::shr(self.registers[rd], shift_amt);
-                self.registers[rd] = res;
+                let shift_amt = self.registers[rs & 0xF] & 0x000F;
+                let (res, flags) = crate::alu::shr(self.registers[rd & 0xF], shift_amt);
+                self.registers[rd & 0xF] = res;
                 self.flags = flags;
                 4
             }
             Instruction::CMP(rd, rs) => {
-                self.flags = crate::alu::cmp(self.registers[rd], self.registers[rs]);
+                self.flags = crate::alu::cmp(self.registers[rd & 0xF], self.registers[rs & 0xF]);
                 4
             }
             Instruction::MUL(rd, rs) => {
-                let (res, flags) = crate::alu::mul(self.registers[rd], self.registers[rs]);
-                self.registers[rd] = res;
+                let (res, flags) = crate::alu::mul(self.registers[rd & 0xF], self.registers[rs & 0xF]);
+                self.registers[rd & 0xF] = res;
                 self.flags = flags;
                 12
             }
             Instruction::DIV(rd, rs) => {
-                let (res, flags) = crate::alu::div(self.registers[rd], self.registers[rs]);
-                self.registers[rd] = res;
+                let (res, flags) = crate::alu::div(self.registers[rd & 0xF], self.registers[rs & 0xF]);
+                self.registers[rd & 0xF] = res;
                 self.flags = flags;
                 16
             }
@@ -155,26 +155,26 @@ impl CPU {
                 // Load 16-bit value from memory (Big-Endian)
                 let hi = bus.read_byte(addr) as u16;
                 let lo = bus.read_byte(addr + 1) as u16;
-                self.registers[reg] = (hi << 8) | lo;
+                self.registers[reg & 0xF] = (hi << 8) | lo;
                 6 // Memory access takes longer
             }
             Instruction::ST(addr, reg) => {
                 // Store 16-bit value to memory (Big-Endian)
-                let val = self.registers[reg];
+                let val = self.registers[reg & 0xF];
                 bus.write_byte(addr, (val >> 8) as u8);
                 bus.write_byte(addr + 1, (val & 0xFF) as u8);
                 6
             }
             Instruction::LDR(rd, rs) => {
                 // Load 8-bit byte from memory using address in Rs
-                let addr = self.registers[rs];
-                self.registers[rd] = bus.read_byte(addr) as u16;
+                let addr = self.registers[rs & 0xF];
+                self.registers[rd & 0xF] = bus.read_byte(addr) as u16;
                 4
             }
             Instruction::STR(rd, rs) => {
                 // Store 8-bit byte from Rs to memory using address in Rd
-                let addr = self.registers[rd];
-                let val = (self.registers[rs] & 0xFF) as u8;
+                let addr = self.registers[rd & 0xF];
+                let val = (self.registers[rs & 0xF] & 0xFF) as u8;
                 bus.write_byte(addr, val);
                 4
             }
@@ -234,11 +234,297 @@ impl CPU {
                 10 // Popping multiple things takes time
             }
             Instruction::UNKNOWN(op) => {
-                println!("Unknown opcode: {:04X} at PC: {:04X}", op, self.pc - 2);
+                let pc = self.pc.wrapping_sub(2);
+                println!("Unknown opcode: {:04X} at PC: {:04X}", op, pc);
                 2 // Minimum cycles for an unknown instruction (fetch + decode)
             }
         };
 
         self.cycles += cycles_taken;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::instruction::Instruction;
+
+    fn setup_cpu_and_bus() -> (CPU, Bus) {
+        (CPU::new(), Bus::new())
+    }
+
+    #[test]
+    fn test_execute_nop() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.execute(Instruction::NOP, &mut bus);
+        assert_eq!(cpu.cycles, 2);
+    }
+
+    #[test]
+    fn test_execute_hlt() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.execute(Instruction::HLT, &mut bus);
+        assert_eq!(cpu.is_halted, true);
+        assert_eq!(cpu.cycles, 2);
+    }
+
+    #[test]
+    fn test_execute_ldi() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.execute(Instruction::LDI(0, 0x42), &mut bus);
+        assert_eq!(cpu.registers[0], 0x42);
+        assert_eq!(cpu.cycles, 4);
+    }
+
+    #[test]
+    fn test_execute_add() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.registers[1] = 10;
+        cpu.registers[2] = 20;
+        cpu.execute(Instruction::ADD(1, 2), &mut bus);
+        assert_eq!(cpu.registers[1], 30);
+        assert_eq!(cpu.cycles, 4);
+    }
+
+    #[test]
+    fn test_execute_sub() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.registers[1] = 20;
+        cpu.registers[2] = 10;
+        cpu.execute(Instruction::SUB(1, 2), &mut bus);
+        assert_eq!(cpu.registers[1], 10);
+        assert_eq!(cpu.cycles, 4);
+    }
+
+    #[test]
+    fn test_execute_or() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.registers[1] = 0b1010;
+        cpu.registers[2] = 0b0101;
+        cpu.execute(Instruction::OR(1, 2), &mut bus);
+        assert_eq!(cpu.registers[1], 0b1111);
+        assert_eq!(cpu.cycles, 4);
+    }
+
+    #[test]
+    fn test_execute_xor() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.registers[1] = 0b1111;
+        cpu.registers[2] = 0b0101;
+        cpu.execute(Instruction::XOR(1, 2), &mut bus);
+        assert_eq!(cpu.registers[1], 0b1010);
+        assert_eq!(cpu.cycles, 4);
+    }
+
+    #[test]
+    fn test_execute_shl() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.registers[1] = 0b0001;
+        cpu.registers[2] = 3;
+        cpu.execute(Instruction::SHL(1, 2), &mut bus);
+        assert_eq!(cpu.registers[1], 0b1000);
+        assert_eq!(cpu.cycles, 4);
+    }
+
+    #[test]
+    fn test_execute_shr() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.registers[1] = 0b1000;
+        cpu.registers[2] = 3;
+        cpu.execute(Instruction::SHR(1, 2), &mut bus);
+        assert_eq!(cpu.registers[1], 0b0001);
+        assert_eq!(cpu.cycles, 4);
+    }
+
+    #[test]
+    fn test_execute_cmp() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.registers[1] = 10;
+        cpu.registers[2] = 10;
+        cpu.execute(Instruction::CMP(1, 2), &mut bus);
+        assert!(cpu.flags.contains(StatusFlags::ZERO));
+        assert_eq!(cpu.cycles, 4);
+    }
+
+    #[test]
+    fn test_execute_mul() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.registers[1] = 10;
+        cpu.registers[2] = 5;
+        cpu.execute(Instruction::MUL(1, 2), &mut bus);
+        assert_eq!(cpu.registers[1], 50);
+        assert_eq!(cpu.cycles, 12);
+    }
+
+    #[test]
+    fn test_execute_div() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.registers[1] = 10;
+        cpu.registers[2] = 2;
+        cpu.execute(Instruction::DIV(1, 2), &mut bus);
+        assert_eq!(cpu.registers[1], 5);
+        assert_eq!(cpu.cycles, 16);
+    }
+
+    #[test]
+    fn test_execute_ld() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        bus.write_byte(0x2000, 0x12);
+        bus.write_byte(0x2001, 0x34);
+        cpu.execute(Instruction::LD(1, 0x2000), &mut bus);
+        assert_eq!(cpu.registers[1], 0x1234);
+        assert_eq!(cpu.cycles, 6);
+    }
+
+    #[test]
+    fn test_execute_st() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.registers[1] = 0x5678;
+        cpu.execute(Instruction::ST(0x2000, 1), &mut bus);
+        assert_eq!(bus.read_byte(0x2000), 0x56);
+        assert_eq!(bus.read_byte(0x2001), 0x78);
+        assert_eq!(cpu.cycles, 6);
+    }
+
+    #[test]
+    fn test_execute_ldr() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.registers[2] = 0x2000;
+        bus.write_byte(0x2000, 0xAB);
+        cpu.execute(Instruction::LDR(1, 2), &mut bus);
+        assert_eq!(cpu.registers[1], 0xAB);
+        assert_eq!(cpu.cycles, 4);
+    }
+
+    #[test]
+    fn test_execute_str() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.registers[1] = 0x2000;
+        cpu.registers[2] = 0xCD;
+        cpu.execute(Instruction::STR(1, 2), &mut bus);
+        assert_eq!(bus.read_byte(0x2000), 0xCD);
+        assert_eq!(cpu.cycles, 4);
+    }
+
+    #[test]
+    fn test_execute_jmp() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.execute(Instruction::JMP(0x1000), &mut bus);
+        assert_eq!(cpu.pc, 0x1000);
+        assert_eq!(cpu.cycles, 4);
+    }
+
+    #[test]
+    fn test_execute_jz_taken() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.flags.insert(StatusFlags::ZERO);
+        cpu.execute(Instruction::JZ(0x1000), &mut bus);
+        assert_eq!(cpu.pc, 0x1000);
+        assert_eq!(cpu.cycles, 4);
+    }
+
+    #[test]
+    fn test_execute_jz_not_taken() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.pc = 0x0100;
+        cpu.flags.remove(StatusFlags::ZERO);
+        cpu.execute(Instruction::JZ(0x1000), &mut bus);
+        assert_eq!(cpu.pc, 0x0100);
+        assert_eq!(cpu.cycles, 2);
+    }
+
+    #[test]
+    fn test_execute_call() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.pc = 0x0100;
+        cpu.sp = 0xFFFF;
+        cpu.execute(Instruction::CALL(0x1000), &mut bus);
+        assert_eq!(cpu.pc, 0x1000);
+        assert_eq!(cpu.sp, 0xFFFD);
+        assert_eq!(bus.read_byte(0xFFFD), 0x01);
+        assert_eq!(bus.read_byte(0xFFFE), 0x00);
+        assert_eq!(cpu.cycles, 8);
+    }
+
+    #[test]
+    fn test_execute_ret() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.sp = 0xFFFD;
+        bus.write_byte(0xFFFD, 0x01);
+        bus.write_byte(0xFFFE, 0x00);
+        cpu.execute(Instruction::RET, &mut bus);
+        assert_eq!(cpu.pc, 0x0100);
+        assert_eq!(cpu.sp, 0xFFFF);
+        assert_eq!(cpu.cycles, 6);
+    }
+
+    #[test]
+    fn test_execute_ei() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.interrupts_enabled = false;
+        cpu.execute(Instruction::EI, &mut bus);
+        assert_eq!(cpu.interrupts_enabled, true);
+        assert_eq!(cpu.cycles, 2);
+    }
+
+    #[test]
+    fn test_execute_di() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.interrupts_enabled = true;
+        cpu.execute(Instruction::DI, &mut bus);
+        assert_eq!(cpu.interrupts_enabled, false);
+        assert_eq!(cpu.cycles, 2);
+    }
+
+    #[test]
+    fn test_execute_iret() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.sp = 0xFFFB;
+
+        // Push Flags (Zero flag set)
+        bus.write_byte(0xFFFB, StatusFlags::ZERO.bits());
+        bus.write_byte(0xFFFC, 0x00);
+
+        // Push PC (0x0100)
+        bus.write_byte(0xFFFD, 0x01);
+        bus.write_byte(0xFFFE, 0x00);
+
+        cpu.execute(Instruction::IRET, &mut bus);
+
+        assert_eq!(cpu.flags, StatusFlags::ZERO);
+        assert_eq!(cpu.pc, 0x0100);
+        assert_eq!(cpu.sp, 0xFFFF);
+        assert_eq!(cpu.interrupts_enabled, true);
+        assert_eq!(cpu.cycles, 10);
+    }
+
+    #[test]
+    fn test_execute_unknown() {
+        let (mut cpu, mut bus) = setup_cpu_and_bus();
+        cpu.pc = 2; // Set PC to > 1 so `self.pc - 2` doesn't underflow
+        cpu.execute(Instruction::UNKNOWN(0xFFFF), &mut bus);
+        assert_eq!(cpu.cycles, 2);
+    }
+
+    #[test]
+    fn test_out_of_bounds_register_access() {
+        let mut cpu = CPU::new();
+        let mut bus = Bus::new();
+
+        // Pass an invalid register index >= 16 (e.g., 20)
+        // With the mask & 0xF applied, 20 & 0xF = 4
+        cpu.execute(Instruction::LDI(20, 0xAB), &mut bus);
+
+        // Verify that it wrapped to register 4 without panicking
+        assert_eq!(cpu.registers[4], 0x00AB);
+
+        // Also test an ALU operation
+        cpu.registers[4] = 10;
+        cpu.registers[5] = 20;
+
+        // ADD(rd: 20 -> 4, rs: 21 -> 5)
+        cpu.execute(Instruction::ADD(20, 21), &mut bus);
+
+        assert_eq!(cpu.registers[4], 30);
     }
 }
