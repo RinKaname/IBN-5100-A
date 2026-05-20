@@ -42,7 +42,7 @@ impl Display {
         }
     }
 
-    pub fn update_from_vram(&mut self, bus: &Bus) {
+    pub fn update_from_vram(&mut self, bus: &Bus) -> minifb::Result<()> {
         // Read 1KB of VRAM (0x2000 to 0x23FF)
         for row in 0..ROWS {
             for col in 0..COLS {
@@ -53,8 +53,8 @@ impl Display {
             }
         }
 
-        // We unwrap here to panic gracefully if the window is closed
-        self.window.update_with_buffer(&self.buffer, WIDTH, HEIGHT).unwrap();
+        // Return the Result gracefully if the window is closed or encounters an error
+        self.window.update_with_buffer(&self.buffer, WIDTH, HEIGHT)
     }
 
     fn draw_char(&mut self, x: usize, y: usize, char_code: u8) {
