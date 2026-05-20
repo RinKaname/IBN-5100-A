@@ -93,61 +93,61 @@ impl CPU {
                 2 // 2 cycles for fetch and decode
             }
             Instruction::LDI(reg, imm) => {
-                self.registers[reg] = imm as u16;
+                self.registers[reg & 0xF] = imm as u16;
                 4 // 4 cycles: fetch, decode, memory write (internal register)
             }
             Instruction::ADD(rd, rs) => {
-                let (res, flags) = crate::alu::add(self.registers[rd], self.registers[rs]);
-                self.registers[rd] = res;
+                let (res, flags) = crate::alu::add(self.registers[rd & 0xF], self.registers[rs & 0xF]);
+                self.registers[rd & 0xF] = res;
                 self.flags = flags;
                 4
             }
             Instruction::SUB(rd, rs) => {
-                let (res, flags) = crate::alu::sub(self.registers[rd], self.registers[rs]);
-                self.registers[rd] = res;
+                let (res, flags) = crate::alu::sub(self.registers[rd & 0xF], self.registers[rs & 0xF]);
+                self.registers[rd & 0xF] = res;
                 self.flags = flags;
                 4
             }
             Instruction::OR(rd, rs) => {
-                let (res, flags) = crate::alu::or(self.registers[rd], self.registers[rs]);
-                self.registers[rd] = res;
+                let (res, flags) = crate::alu::or(self.registers[rd & 0xF], self.registers[rs & 0xF]);
+                self.registers[rd & 0xF] = res;
                 self.flags = flags;
                 4
             }
             Instruction::XOR(rd, rs) => {
-                let (res, flags) = crate::alu::xor(self.registers[rd], self.registers[rs]);
-                self.registers[rd] = res;
+                let (res, flags) = crate::alu::xor(self.registers[rd & 0xF], self.registers[rs & 0xF]);
+                self.registers[rd & 0xF] = res;
                 self.flags = flags;
                 4
             }
             Instruction::SHL(rd, rs) => {
                 // Shift amount is usually taken from bottom bits
-                let shift_amt = self.registers[rs] & 0x000F;
-                let (res, flags) = crate::alu::shl(self.registers[rd], shift_amt);
-                self.registers[rd] = res;
+                let shift_amt = self.registers[rs & 0xF] & 0x000F;
+                let (res, flags) = crate::alu::shl(self.registers[rd & 0xF], shift_amt);
+                self.registers[rd & 0xF] = res;
                 self.flags = flags;
                 4
             }
             Instruction::SHR(rd, rs) => {
-                let shift_amt = self.registers[rs] & 0x000F;
-                let (res, flags) = crate::alu::shr(self.registers[rd], shift_amt);
-                self.registers[rd] = res;
+                let shift_amt = self.registers[rs & 0xF] & 0x000F;
+                let (res, flags) = crate::alu::shr(self.registers[rd & 0xF], shift_amt);
+                self.registers[rd & 0xF] = res;
                 self.flags = flags;
                 4
             }
             Instruction::CMP(rd, rs) => {
-                self.flags = crate::alu::cmp(self.registers[rd], self.registers[rs]);
+                self.flags = crate::alu::cmp(self.registers[rd & 0xF], self.registers[rs & 0xF]);
                 4
             }
             Instruction::MUL(rd, rs) => {
-                let (res, flags) = crate::alu::mul(self.registers[rd], self.registers[rs]);
-                self.registers[rd] = res;
+                let (res, flags) = crate::alu::mul(self.registers[rd & 0xF], self.registers[rs & 0xF]);
+                self.registers[rd & 0xF] = res;
                 self.flags = flags;
                 12
             }
             Instruction::DIV(rd, rs) => {
-                let (res, flags) = crate::alu::div(self.registers[rd], self.registers[rs]);
-                self.registers[rd] = res;
+                let (res, flags) = crate::alu::div(self.registers[rd & 0xF], self.registers[rs & 0xF]);
+                self.registers[rd & 0xF] = res;
                 self.flags = flags;
                 16
             }
@@ -155,26 +155,26 @@ impl CPU {
                 // Load 16-bit value from memory (Big-Endian)
                 let hi = bus.read_byte(addr) as u16;
                 let lo = bus.read_byte(addr + 1) as u16;
-                self.registers[reg] = (hi << 8) | lo;
+                self.registers[reg & 0xF] = (hi << 8) | lo;
                 6 // Memory access takes longer
             }
             Instruction::ST(addr, reg) => {
                 // Store 16-bit value to memory (Big-Endian)
-                let val = self.registers[reg];
+                let val = self.registers[reg & 0xF];
                 bus.write_byte(addr, (val >> 8) as u8);
                 bus.write_byte(addr + 1, (val & 0xFF) as u8);
                 6
             }
             Instruction::LDR(rd, rs) => {
                 // Load 8-bit byte from memory using address in Rs
-                let addr = self.registers[rs];
-                self.registers[rd] = bus.read_byte(addr) as u16;
+                let addr = self.registers[rs & 0xF];
+                self.registers[rd & 0xF] = bus.read_byte(addr) as u16;
                 4
             }
             Instruction::STR(rd, rs) => {
                 // Store 8-bit byte from Rs to memory using address in Rd
-                let addr = self.registers[rd];
-                let val = (self.registers[rs] & 0xFF) as u8;
+                let addr = self.registers[rd & 0xF];
+                let val = (self.registers[rs & 0xF] & 0xFF) as u8;
                 bus.write_byte(addr, val);
                 4
             }
@@ -242,6 +242,7 @@ impl CPU {
         self.cycles += cycles_taken;
     }
 }
+
 
 #[cfg(test)]
 mod tests {
@@ -503,5 +504,25 @@ mod tests {
         cpu.pc = 2; // Set PC to > 1 so `self.pc - 2` doesn't underflow
         cpu.execute(Instruction::UNKNOWN(0xFFFF), &mut bus);
         assert_eq!(cpu.cycles, 2);
+    #[test]
+    fn test_out_of_bounds_register_access() {
+        let mut cpu = CPU::new();
+        let mut bus = Bus::new();
+
+        // Pass an invalid register index >= 16 (e.g., 20)
+        // With the mask & 0xF applied, 20 & 0xF = 4
+        cpu.execute(Instruction::LDI(20, 0xAB), &mut bus);
+
+        // Verify that it wrapped to register 4 without panicking
+        assert_eq!(cpu.registers[4], 0x00AB);
+
+        // Also test an ALU operation
+        cpu.registers[4] = 10;
+        cpu.registers[5] = 20;
+
+        // ADD(rd: 20 -> 4, rs: 21 -> 5)
+        cpu.execute(Instruction::ADD(20, 21), &mut bus);
+
+        assert_eq!(cpu.registers[4], 30);
     }
 }
