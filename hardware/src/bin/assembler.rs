@@ -49,7 +49,8 @@ fn main() {
             }
         }
 
-        let parts: Vec<&str> = clean_line.split_whitespace().collect();
+        // Tokenize (handle commas nicely)
+        let parts: Vec<&str> = clean_line.split(|c: char| c.is_whitespace() || c == ',').filter(|s| !s.is_empty()).collect();
         let mnemonic = parts[0].to_uppercase();
 
         // Calculate size of instruction in bytes
@@ -92,8 +93,7 @@ fn main() {
         }
 
         // Tokenize (handle commas nicely)
-        let tokenized = clean_line.replace(',', " ");
-        let parts: Vec<&str> = tokenized.split_whitespace().collect();
+        let parts: Vec<&str> = clean_line.split(|c: char| c.is_whitespace() || c == ',').filter(|s| !s.is_empty()).collect();
         let mnemonic = parts[0].to_uppercase();
 
         // Helper to parse registers (e.g., "R0" -> 0, "R15" -> 15)
