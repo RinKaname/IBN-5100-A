@@ -2,6 +2,24 @@
 // A fictional 16-bit processor inspired by the IBM PALM architecture
 
 use crate::bus::Bus;
+// Cycle count constants
+
+const CYCLES_FETCH_DECODE: u64 = 2;
+
+const CYCLES_BASIC_OP: u64 = 4;
+
+const CYCLES_MEMORY_OP: u64 = 6;
+
+const CYCLES_STACK_OP: u64 = 8;
+
+const CYCLES_MUL: u64 = 12;
+
+const CYCLES_DIV: u64 = 16;
+
+const CYCLES_IRET: u64 = 10;
+
+const CYCLES_INTERRUPT_PENALTY: u64 = 14;
+
 pub use crate::alu::StatusFlags;
 
 pub struct CPU {
@@ -11,7 +29,7 @@ pub struct CPU {
     pub flags: StatusFlags,   // Status Flags (Carry, Zero, etc.)
 
     pub is_halted: bool,
-    pub cycles: u64,          // Total clock cycles executed
+    pub cycles: u64, // Total clock cycles executed
 
     pub interrupts_enabled: bool,
     pub pending_interrupt: Option<u16>, // Holds the address of the interrupt vector
@@ -78,7 +96,7 @@ impl CPU {
         self.pc = vector_addr;
 
         // 5. Accumulate penalty cycles for context switch
-        self.cycles += 14;
+        self.cycles += CYCLES_INTERRUPT_PENALTY;
     }
 
     pub fn execute(&mut self, instruction: crate::instruction::Instruction, bus: &mut Bus) {
@@ -86,39 +104,43 @@ impl CPU {
         let cycles_taken = match instruction {
             Instruction::NOP => {
                 // Do nothing
-                2 // 2 cycles for fetch and decode
+                CYCLES_FETCH_DECODE // 2 cycles for fetch and decode
             }
             Instruction::HLT => {
                 self.is_halted = true;
-                2 // 2 cycles for fetch and decode
+                CYCLES_FETCH_DECODE // 2 cycles for fetch and decode
             }
             Instruction::LDI(reg, imm) => {
                 self.registers[reg & 0xF] = imm as u16;
-                4 // 4 cycles: fetch, decode, memory write (internal register)
+                CYCLES_BASIC_OP // 4 cycles: fetch, decode, memory write (internal register)
             }
             Instruction::ADD(rd, rs) => {
-                let (res, flags) = crate::alu::add(self.registers[rd & 0xF], self.registers[rs & 0xF]);
+                let (res, flags) =
+                    crate::alu::add(self.registers[rd & 0xF], self.registers[rs & 0xF]);
                 self.registers[rd & 0xF] = res;
                 self.flags = flags;
-                4
+                CYCLES_BASIC_OP
             }
             Instruction::SUB(rd, rs) => {
-                let (res, flags) = crate::alu::sub(self.registers[rd & 0xF], self.registers[rs & 0xF]);
+                let (res, flags) =
+                    crate::alu::sub(self.registers[rd & 0xF], self.registers[rs & 0xF]);
                 self.registers[rd & 0xF] = res;
                 self.flags = flags;
-                4
+                CYCLES_BASIC_OP
             }
             Instruction::OR(rd, rs) => {
-                let (res, flags) = crate::alu::or(self.registers[rd & 0xF], self.registers[rs & 0xF]);
+                let (res, flags) =
+                    crate::alu::or(self.registers[rd & 0xF], self.registers[rs & 0xF]);
                 self.registers[rd & 0xF] = res;
                 self.flags = flags;
-                4
+                CYCLES_BASIC_OP
             }
             Instruction::XOR(rd, rs) => {
-                let (res, flags) = crate::alu::xor(self.registers[rd & 0xF], self.registers[rs & 0xF]);
+                let (res, flags) =
+                    crate::alu::xor(self.registers[rd & 0xF], self.registers[rs & 0xF]);
                 self.registers[rd & 0xF] = res;
                 self.flags = flags;
-                4
+                CYCLES_BASIC_OP
             }
             Instruction::SHL(rd, rs) => {
                 // Shift amount is usually taken from bottom bits
@@ -126,68 +148,70 @@ impl CPU {
                 let (res, flags) = crate::alu::shl(self.registers[rd & 0xF], shift_amt);
                 self.registers[rd & 0xF] = res;
                 self.flags = flags;
-                4
+                CYCLES_BASIC_OP
             }
             Instruction::SHR(rd, rs) => {
                 let shift_amt = self.registers[rs & 0xF] & 0x000F;
                 let (res, flags) = crate::alu::shr(self.registers[rd & 0xF], shift_amt);
                 self.registers[rd & 0xF] = res;
                 self.flags = flags;
-                4
+                CYCLES_BASIC_OP
             }
             Instruction::CMP(rd, rs) => {
                 self.flags = crate::alu::cmp(self.registers[rd & 0xF], self.registers[rs & 0xF]);
-                4
+                CYCLES_BASIC_OP
             }
             Instruction::MUL(rd, rs) => {
-                let (res, flags) = crate::alu::mul(self.registers[rd & 0xF], self.registers[rs & 0xF]);
+                let (res, flags) =
+                    crate::alu::mul(self.registers[rd & 0xF], self.registers[rs & 0xF]);
                 self.registers[rd & 0xF] = res;
                 self.flags = flags;
-                12
+                CYCLES_MUL
             }
             Instruction::DIV(rd, rs) => {
-                let (res, flags) = crate::alu::div(self.registers[rd & 0xF], self.registers[rs & 0xF]);
+                let (res, flags) =
+                    crate::alu::div(self.registers[rd & 0xF], self.registers[rs & 0xF]);
                 self.registers[rd & 0xF] = res;
                 self.flags = flags;
-                16
+                CYCLES_DIV
             }
             Instruction::LD(reg, addr) => {
                 // Load 16-bit value from memory (Big-Endian)
                 let hi = bus.read_byte(addr) as u16;
                 let lo = bus.read_byte(addr + 1) as u16;
                 self.registers[reg & 0xF] = (hi << 8) | lo;
-                6 // Memory access takes longer
+                CYCLES_MEMORY_OP // Memory access takes longer
             }
             Instruction::ST(addr, reg) => {
                 // Store 16-bit value to memory (Big-Endian)
                 let val = self.registers[reg & 0xF];
                 bus.write_byte(addr, (val >> 8) as u8);
                 bus.write_byte(addr + 1, (val & 0xFF) as u8);
-                6
+                CYCLES_MEMORY_OP
             }
             Instruction::LDR(rd, rs) => {
                 // Load 8-bit byte from memory using address in Rs
                 let addr = self.registers[rs & 0xF];
                 self.registers[rd & 0xF] = bus.read_byte(addr) as u16;
-                4
+                CYCLES_BASIC_OP
             }
             Instruction::STR(rd, rs) => {
                 // Store 8-bit byte from Rs to memory using address in Rd
                 let addr = self.registers[rd & 0xF];
                 let val = (self.registers[rs & 0xF] & 0xFF) as u8;
                 bus.write_byte(addr, val);
-                4
+                CYCLES_BASIC_OP
             }
             Instruction::JMP(addr) => {
                 self.pc = addr;
-                4
+                CYCLES_BASIC_OP
             }
             Instruction::JZ(addr) => {
                 if self.flags.contains(StatusFlags::ZERO) {
                     self.pc = addr;
-                    4 // Jump taken
+                    CYCLES_BASIC_OP // Jump taken
                 } else {
-                    2 // Jump not taken
+                    CYCLES_FETCH_DECODE // Jump not taken
                 }
             }
             Instruction::CALL(addr) => {
@@ -197,7 +221,7 @@ impl CPU {
                 bus.write_byte(self.sp + 1, (self.pc & 0xFF) as u8);
 
                 self.pc = addr;
-                8 // Stack manipulation is slow
+                CYCLES_STACK_OP // Stack manipulation is slow
             }
             Instruction::RET => {
                 // Pop PC from Stack
@@ -206,15 +230,15 @@ impl CPU {
                 self.sp += 2;
 
                 self.pc = (hi << 8) | lo;
-                6
+                CYCLES_MEMORY_OP
             }
             Instruction::EI => {
                 self.interrupts_enabled = true;
-                2
+                CYCLES_FETCH_DECODE
             }
             Instruction::DI => {
                 self.interrupts_enabled = false;
-                2
+                CYCLES_FETCH_DECODE
             }
             Instruction::IRET => {
                 // 1. Pop Flags from Stack
@@ -231,12 +255,12 @@ impl CPU {
                 // 3. Re-enable interrupts
                 self.interrupts_enabled = true;
 
-                10 // Popping multiple things takes time
+                CYCLES_IRET // Popping multiple things takes time
             }
             Instruction::UNKNOWN(op) => {
                 let pc = self.pc.wrapping_sub(2);
                 println!("Unknown opcode: {:04X} at PC: {:04X}", op, pc);
-                2 // Minimum cycles for an unknown instruction (fetch + decode)
+                CYCLES_FETCH_DECODE // Minimum cycles for an unknown instruction (fetch + decode)
             }
         };
 
