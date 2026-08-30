@@ -207,9 +207,7 @@ impl Bus {
 
     /// Helper to clear the Video RAM
     pub fn clear_vram(&mut self) {
-        for byte in self.vram.iter_mut() {
-            *byte = 0;
-        }
+        self.vram.fill(0);
     }
 
     /// External Interface: Push a keycode into the keyboard controller
