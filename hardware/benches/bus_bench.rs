@@ -1,19 +1,21 @@
-use criterion::{criterion_group, criterion_main, Criterion};
-use std::hint::black_box;
+use criterion::{criterion_group, criterion_main, BatchSize, Criterion};
 use hardware::bus::Bus;
+use std::hint::black_box;
 
 fn bench_clear_vram(c: &mut Criterion) {
-    let mut bus = Bus::new();
-
-    // Fill vram with some data first so it's not already 0
-    bus.vram.fill(0xFF);
-
     c.bench_function("clear_vram", |b| {
-        b.iter(|| {
-            bus.clear_vram();
-            black_box(&mut bus.vram);
-            bus.vram.fill(0xFF);
-        })
+        b.iter_batched(
+            || {
+                let mut bus = Bus::new();
+                bus.vram.fill(0xFF);
+                bus
+            },
+            |mut bus| {
+                bus.clear_vram();
+                black_box(&bus.vram);
+            },
+            BatchSize::SmallInput,
+        )
     });
 }
 

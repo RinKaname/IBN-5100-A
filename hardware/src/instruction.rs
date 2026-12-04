@@ -1,40 +1,112 @@
+use crate::alu::StatusFlags;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BranchCondition {
+    Zero = 0x0,           // JZ / JE
+    NotZero = 0x1,        // JNZ / JNE
+    Carry = 0x2,          // JC / JULT
+    NotCarry = 0x3,       // JNC / JUGE
+    Sign = 0x4,           // JS
+    NotSign = 0x5,        // JNS
+    Overflow = 0x6,       // JO
+    NotOverflow = 0x7,    // JNO
+    Less = 0x8,           // JL  (signed <)
+    LessOrEqual = 0x9,    // JLE (signed <=)
+    Greater = 0xA,        // JG  (signed >)
+    GreaterOrEqual = 0xB, // JGE (signed >=)
+}
+
+impl BranchCondition {
+    pub fn from_nibble(nibble: u8) -> Option<Self> {
+        match nibble {
+            0x0 => Some(Self::Zero),
+            0x1 => Some(Self::NotZero),
+            0x2 => Some(Self::Carry),
+            0x3 => Some(Self::NotCarry),
+            0x4 => Some(Self::Sign),
+            0x5 => Some(Self::NotSign),
+            0x6 => Some(Self::Overflow),
+            0x7 => Some(Self::NotOverflow),
+            0x8 => Some(Self::Less),
+            0x9 => Some(Self::LessOrEqual),
+            0xA => Some(Self::Greater),
+            0xB => Some(Self::GreaterOrEqual),
+            _ => None,
+        }
+    }
+
+    pub fn is_met(self, flags: StatusFlags) -> bool {
+        let z = flags.contains(StatusFlags::ZERO);
+        let c = flags.contains(StatusFlags::CARRY);
+        let s = flags.contains(StatusFlags::SIGN);
+        let o = flags.contains(StatusFlags::OVERFLOW);
+
+        match self {
+            Self::Zero => z,
+            Self::NotZero => !z,
+            Self::Carry => c,
+            Self::NotCarry => !c,
+            Self::Sign => s,
+            Self::NotSign => !s,
+            Self::Overflow => o,
+            Self::NotOverflow => !o,
+            Self::Less => s != o,
+            Self::LessOrEqual => z || (s != o),
+            Self::Greater => !z && (s == o),
+            Self::GreaterOrEqual => s == o,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Instruction {
-    NOP,               // No Operation
-    HLT,               // Halt Execution
-    LDI(usize, u8),    // Load Immediate to Register (Reg, Imm8)
-    ADD(usize, usize), // Add Register to Register (Rd, Rs)
+    // Control & Interrupts (16-bit)
+    NOP,  // No Operation
+    HLT,  // Halt Execution
+    RET,  // Return from Subroutine
+    EI,   // Enable Interrupts
+    DI,   // Disable Interrupts
+    IRET, // Interrupt Return (Restore Flags and PC from Stack)
+
+    // Data Movement & Stack
+    LDI(usize, u8),     // Load 8-bit Immediate zero-extended (Rd, Imm8)
+    LDI16(usize, u16),  // Load 16-bit Immediate (Rd, Imm16) - 32-bit instruction
+    MOV(usize, usize),  // Move Register to Register (Rd = Rs)
+    PUSH(usize),        // Push Register to Stack (Rs)
+    POP(usize),         // Pop from Stack to Register (Rd)
 
     // ALU Math/Logic (Register to Register: Rd, Rs)
-    SUB(usize, usize), // Subtract (Rd = Rd - Rs)
-    OR(usize, usize),  // Bitwise OR (Rd = Rd | Rs)
-    XOR(usize, usize), // Bitwise XOR (Rd = Rd ^ Rs)
-    SHL(usize, usize), // Shift Left (Rd = Rd << Rs)
-    SHR(usize, usize), // Shift Right Logical (Rd = Rd >> Rs)
-    CMP(usize, usize), // Compare (Like SUB, but only sets flags, doesn't store result)
-    MUL(usize, usize), // Multiply (Rd = Rd * Rs)
-    DIV(usize, usize), // Divide (Rd = Rd / Rs)
+    ADD(usize, usize),  // Add (Rd = Rd + Rs)
+    SUB(usize, usize),  // Subtract (Rd = Rd - Rs)
+    AND(usize, usize),  // Bitwise AND (Rd = Rd & Rs)
+    OR(usize, usize),   // Bitwise OR (Rd = Rd | Rs)
+    XOR(usize, usize),  // Bitwise XOR (Rd = Rd ^ Rs)
+    NOT(usize),         // Bitwise NOT (Rd = !Rd)
+    SHL(usize, usize),  // Shift Left Logical (Rd = Rd << (Rs & 0xF))
+    SHR(usize, usize),  // Shift Right Logical (Rd = Rd >> (Rs & 0xF))
+    CMP(usize, usize),  // Compare (sets flags from Rd - Rs)
+    MUL(usize, usize),  // Multiply low 16-bit (Rd = Rd * Rs)
+    DIV(usize, usize),  // Unsigned Divide (Rd = Rd / Rs)
+    IDIV(usize, usize), // Signed Divide (Rd = (Rd as i16) / (Rs as i16))
+    MOD(usize, usize),  // Unsigned Remainder (Rd = Rd % Rs)
+    IMOD(usize, usize), // Signed Remainder (Rd = (Rd as i16) % (Rs as i16))
 
-    // Memory Instructions (32-bit: Opcode + 16-bit Immediate Address)
-    LD(usize, u16),    // Load from immediate 16-bit address to Register (Reg, Addr16)
-    ST(u16, usize),    // Store Register to immediate 16-bit address (Addr16, Reg)
+    // Direct Memory Instructions (32-bit: Opcode + 16-bit Immediate Address)
+    LD(usize, u16),     // Load 16-bit Big-Endian from Addr16 to Rd
+    ST(u16, usize),     // Store 16-bit Big-Endian from Rs to Addr16
 
     // Register Indirect Memory Instructions (16-bit)
-    LDR(usize, usize), // Load 8-bit byte from address in Rs to Rd (Rd = MEM[Rs])
-    STR(usize, usize), // Store 8-bit byte from Rd to address in Rs (MEM[Rd] = Rs)
+    LDR(usize, usize),  // Load 8-bit byte from MEM8[Rs] to Rd
+    STR(usize, usize),  // Store 8-bit byte from Rs to MEM8[Rd]
+    LDW(usize, usize),  // Load 16-bit Big-Endian word from MEM16[Rs] to Rd
+    STW(usize, usize),  // Store 16-bit Big-Endian word from Rs to MEM16[Rd]
 
     // Control Flow (32-bit: Opcode + 16-bit Immediate Address)
-    JMP(u16),          // Jump to immediate 16-bit address (Addr16)
-    JZ(u16),           // Jump if Zero flag is set (Addr16)
-    CALL(u16),         // Call Subroutine at immediate 16-bit address (Addr16)
-    RET,               // Return from Subroutine (16-bit instruction)
+    JMP(u16),                     // Unconditional Jump (Addr16)
+    JCC(BranchCondition, u16),    // Conditional Jump (Condition, Addr16)
+    CALL(u16),                    // Call Subroutine (Addr16)
 
-    // Interrupts
-    EI,                // Enable Interrupts
-    DI,                // Disable Interrupts
-    IRET,              // Interrupt Return (Restore PC and Flags from Stack)
-
-    UNKNOWN(u16),      // Unknown Opcode
+    UNKNOWN(u16), // Unknown Opcode
 }
 
 impl Instruction {
@@ -43,113 +115,113 @@ impl Instruction {
 
         match op {
             0x0 => {
-                // Special or Control Instructions
-                // LDR format: 0000 1010 DDDD SSSS (0x0A__)
-                // STR format: 0000 1011 DDDD SSSS (0x0B__)
                 let sub_op = (opcode & 0x0F00) >> 8;
-                if sub_op == 0xA {
-                    let rd = ((opcode & 0x00F0) >> 4) as usize;
-                    let rs = (opcode & 0x000F) as usize;
-                    Instruction::LDR(rd, rs)
-                } else if sub_op == 0xB {
-                    let rd = ((opcode & 0x00F0) >> 4) as usize; // Dest Address Reg
-                    let rs = (opcode & 0x000F) as usize;        // Source Data Reg
-                    Instruction::STR(rd, rs)
-                } else {
-                    match opcode {
+                let rd = ((opcode & 0x00F0) >> 4) as usize;
+                let rs = (opcode & 0x000F) as usize;
+
+                match sub_op {
+                    0x0 => match opcode {
                         0x0000 => Instruction::NOP,
-                        0x0FFF => Instruction::HLT,
-                        0x0010 => Instruction::RET,  // Format: 0000 0000 0001 0000
-                        0x0011 => Instruction::EI,   // Format: 0000 0000 0001 0001
-                        0x0012 => Instruction::DI,   // Format: 0000 0000 0001 0010
-                        0x0013 => Instruction::IRET, // Format: 0000 0000 0001 0011
+                        0x0010 => Instruction::RET,
+                        0x0011 => Instruction::EI,
+                        0x0012 => Instruction::DI,
+                        0x0013 => Instruction::IRET,
                         _ => Instruction::UNKNOWN(opcode),
+                    },
+                    0x1 if rs == 0 => {
+                        let imm16 = next_word_fn();
+                        Instruction::LDI16(rd, imm16)
                     }
+                    0x2 => Instruction::MOV(rd, rs),
+                    0x3 => Instruction::AND(rd, rs),
+                    0x4 if rs == 0 => Instruction::NOT(rd),
+                    0x5 if rs == 0 => Instruction::PUSH(rd),
+                    0x6 if rs == 0 => Instruction::POP(rd),
+                    0x7 => Instruction::IDIV(rd, rs),
+                    0x8 => Instruction::MOD(rd, rs),
+                    0x9 => Instruction::IMOD(rd, rs),
+                    0xA => Instruction::LDR(rd, rs),
+                    0xB => Instruction::STR(rd, rs),
+                    0xC => Instruction::LDW(rd, rs),
+                    0xD => Instruction::STW(rd, rs),
+                    0xF if opcode == 0x0FFF => Instruction::HLT,
+                    _ => Instruction::UNKNOWN(opcode),
                 }
             }
             0x1 => {
-                // LOAD IMMEDIATE (LDI R, Imm8)
+                // LOAD IMMEDIATE 8-bit (LDI Rd, Imm8)
                 let reg = ((opcode & 0x0F00) >> 8) as usize;
                 let imm = (opcode & 0x00FF) as u8;
                 Instruction::LDI(reg, imm)
             }
             0x2 => {
-                // ADD (ADD Rd, Rs)
                 let rd = ((opcode & 0x0F00) >> 8) as usize;
                 let rs = ((opcode & 0x00F0) >> 4) as usize;
                 Instruction::ADD(rd, rs)
             }
             0x3 => {
-                // LOAD FROM ADDRESS (LD R, Addr16) - 32-bit instruction
                 let reg = ((opcode & 0x0F00) >> 8) as usize;
-                let addr = next_word_fn(); // Fetch next 16-bit word as immediate address
+                let addr = next_word_fn();
                 Instruction::LD(reg, addr)
             }
             0x4 => {
-                // STORE TO ADDRESS (ST Addr16, R) - 32-bit instruction
                 let reg = ((opcode & 0x0F00) >> 8) as usize;
-                let addr = next_word_fn(); // Fetch next 16-bit word as immediate address
+                let addr = next_word_fn();
                 Instruction::ST(addr, reg)
             }
             0x5 => {
-                // JUMP UNCONDITIONAL (JMP Addr16) - 32-bit instruction
                 let addr = next_word_fn();
                 Instruction::JMP(addr)
             }
             0x6 => {
-                // JUMP IF ZERO (JZ Addr16) - 32-bit instruction
-                let addr = next_word_fn();
-                Instruction::JZ(addr)
+                let cond_nibble = ((opcode & 0x0F00) >> 8) as u8;
+                if let Some(cond) = BranchCondition::from_nibble(cond_nibble) {
+                    let addr = next_word_fn();
+                    Instruction::JCC(cond, addr)
+                } else {
+                    Instruction::UNKNOWN(opcode)
+                }
             }
             0x7 => {
-                // CALL SUBROUTINE (CALL Addr16) - 32-bit instruction
                 let addr = next_word_fn();
                 Instruction::CALL(addr)
             }
             0x8 => {
-                // SUB (SUB Rd, Rs)
                 let rd = ((opcode & 0x0F00) >> 8) as usize;
                 let rs = ((opcode & 0x00F0) >> 4) as usize;
                 Instruction::SUB(rd, rs)
             }
             0x9 => {
-                // OR (OR Rd, Rs)
                 let rd = ((opcode & 0x0F00) >> 8) as usize;
                 let rs = ((opcode & 0x00F0) >> 4) as usize;
                 Instruction::OR(rd, rs)
             }
             0xA => {
-                // XOR (XOR Rd, Rs)
                 let rd = ((opcode & 0x0F00) >> 8) as usize;
                 let rs = ((opcode & 0x00F0) >> 4) as usize;
                 Instruction::XOR(rd, rs)
             }
             0xB => {
-                // SHL (SHL Rd, Rs)
                 let rd = ((opcode & 0x0F00) >> 8) as usize;
                 let rs = ((opcode & 0x00F0) >> 4) as usize;
                 Instruction::SHL(rd, rs)
             }
             0xC => {
-                // SHR (SHR Rd, Rs)
                 let rd = ((opcode & 0x0F00) >> 8) as usize;
                 let rs = ((opcode & 0x00F0) >> 4) as usize;
                 Instruction::SHR(rd, rs)
             }
             0xD => {
-                // CMP (CMP Rd, Rs)
                 let rd = ((opcode & 0x0F00) >> 8) as usize;
                 let rs = ((opcode & 0x00F0) >> 4) as usize;
                 Instruction::CMP(rd, rs)
             }
             0xE => {
-                // MUL (MUL Rd, Rs)
                 let rd = ((opcode & 0x0F00) >> 8) as usize;
                 let rs = ((opcode & 0x00F0) >> 4) as usize;
                 Instruction::MUL(rd, rs)
             }
             0xF => {
-                // DIV (DIV Rd, Rs)
                 let rd = ((opcode & 0x0F00) >> 8) as usize;
                 let rs = ((opcode & 0x00F0) >> 4) as usize;
                 Instruction::DIV(rd, rs)
@@ -163,7 +235,6 @@ impl Instruction {
 mod tests {
     use super::*;
 
-    // A dummy next_word function for testing instructions that don't need it
     fn dummy_next_word() -> u16 {
         panic!("next_word_fn should not be called for 16-bit instructions");
     }
@@ -180,89 +251,121 @@ mod tests {
     }
 
     #[test]
-    fn test_decode_ldi() {
+    fn test_decode_ldi_and_ldi16() {
         let mut dw = || dummy_next_word();
-        // LDI: 0x1RII where R is reg and II is imm8
-        // 0x1A42 -> R=10, Imm=0x42
         assert_eq!(Instruction::decode(0x1A42, &mut dw), Instruction::LDI(10, 0x42));
         assert_eq!(Instruction::decode(0x10FF, &mut dw), Instruction::LDI(0, 0xFF));
+
+        let mut calls = 0;
+        assert_eq!(
+            Instruction::decode(0x01B0, &mut || {
+                calls += 1;
+                0xDEAD
+            }),
+            Instruction::LDI16(11, 0xDEAD)
+        );
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn test_decode_rev2_extended_ops() {
+        let mut dw = || dummy_next_word();
+        assert_eq!(Instruction::decode(0x0234, &mut dw), Instruction::MOV(3, 4));
+        assert_eq!(Instruction::decode(0x0356, &mut dw), Instruction::AND(5, 6));
+        assert_eq!(Instruction::decode(0x0470, &mut dw), Instruction::NOT(7));
+        assert_eq!(Instruction::decode(0x0580, &mut dw), Instruction::PUSH(8));
+        assert_eq!(Instruction::decode(0x0690, &mut dw), Instruction::POP(9));
+        assert_eq!(Instruction::decode(0x07AB, &mut dw), Instruction::IDIV(10, 11));
+        assert_eq!(Instruction::decode(0x08CD, &mut dw), Instruction::MOD(12, 13));
+        assert_eq!(Instruction::decode(0x09EF, &mut dw), Instruction::IMOD(14, 15));
+        assert_eq!(Instruction::decode(0x0A56, &mut dw), Instruction::LDR(5, 6));
+        assert_eq!(Instruction::decode(0x0B78, &mut dw), Instruction::STR(7, 8));
+        assert_eq!(Instruction::decode(0x0C12, &mut dw), Instruction::LDW(1, 2));
+        assert_eq!(Instruction::decode(0x0D34, &mut dw), Instruction::STW(3, 4));
     }
 
     #[test]
     fn test_decode_alu() {
         let mut dw = || dummy_next_word();
-        // ALU ops: Opcode | Rd | Rs | ...
-        // ADD: 0x2
         assert_eq!(Instruction::decode(0x2340, &mut dw), Instruction::ADD(3, 4));
-        // SUB: 0x8
         assert_eq!(Instruction::decode(0x8560, &mut dw), Instruction::SUB(5, 6));
-        // OR: 0x9
         assert_eq!(Instruction::decode(0x9780, &mut dw), Instruction::OR(7, 8));
-        // XOR: 0xA
         assert_eq!(Instruction::decode(0xA9A0, &mut dw), Instruction::XOR(9, 10));
-        // SHL: 0xB
         assert_eq!(Instruction::decode(0xBBC0, &mut dw), Instruction::SHL(11, 12));
-        // SHR: 0xC
         assert_eq!(Instruction::decode(0xCDE0, &mut dw), Instruction::SHR(13, 14));
-        // CMP: 0xD
         assert_eq!(Instruction::decode(0xDF00, &mut dw), Instruction::CMP(15, 0));
-        // MUL: 0xE
         assert_eq!(Instruction::decode(0xE120, &mut dw), Instruction::MUL(1, 2));
-        // DIV: 0xF
         assert_eq!(Instruction::decode(0xF340, &mut dw), Instruction::DIV(3, 4));
     }
 
     #[test]
-    fn test_decode_ldr_str() {
-        let mut dw = || dummy_next_word();
-        // LDR: 0x0A__ -> 0000 1010 DDDD SSSS
-        assert_eq!(Instruction::decode(0x0A56, &mut dw), Instruction::LDR(5, 6));
-        // STR: 0x0B__ -> 0000 1011 DDDD SSSS
-        assert_eq!(Instruction::decode(0x0B78, &mut dw), Instruction::STR(7, 8));
-    }
-
-    #[test]
-    fn test_decode_32bit() {
-        // For 32-bit instructions, next_word_fn should be called exactly once
-
-        // LD: 0x3
+    fn test_decode_32bit_and_jcc() {
         let mut calls = 0;
-        assert_eq!(Instruction::decode(0x3200, &mut || { calls += 1; 0xABCD }), Instruction::LD(2, 0xABCD));
+        assert_eq!(
+            Instruction::decode(0x3200, &mut || {
+                calls += 1;
+                0xABCD
+            }),
+            Instruction::LD(2, 0xABCD)
+        );
         assert_eq!(calls, 1);
 
-        // ST: 0x4
         let mut calls = 0;
-        assert_eq!(Instruction::decode(0x4500, &mut || { calls += 1; 0xABCD }), Instruction::ST(0xABCD, 5));
+        assert_eq!(
+            Instruction::decode(0x4500, &mut || {
+                calls += 1;
+                0xABCD
+            }),
+            Instruction::ST(0xABCD, 5)
+        );
         assert_eq!(calls, 1);
 
-        // JMP: 0x5
         let mut calls = 0;
-        assert_eq!(Instruction::decode(0x5000, &mut || { calls += 1; 0xABCD }), Instruction::JMP(0xABCD));
+        assert_eq!(
+            Instruction::decode(0x5000, &mut || {
+                calls += 1;
+                0xABCD
+            }),
+            Instruction::JMP(0xABCD)
+        );
         assert_eq!(calls, 1);
 
-        // JZ: 0x6
-        let mut calls = 0;
-        assert_eq!(Instruction::decode(0x6000, &mut || { calls += 1; 0xABCD }), Instruction::JZ(0xABCD));
-        assert_eq!(calls, 1);
+        // JZ (0x6000), JNZ (0x6100), JL (0x6800), JG (0x6A00)
+        assert_eq!(
+            Instruction::decode(0x6000, &mut || 0x1234),
+            Instruction::JCC(BranchCondition::Zero, 0x1234)
+        );
+        assert_eq!(
+            Instruction::decode(0x6100, &mut || 0x1234),
+            Instruction::JCC(BranchCondition::NotZero, 0x1234)
+        );
+        assert_eq!(
+            Instruction::decode(0x6800, &mut || 0x1234),
+            Instruction::JCC(BranchCondition::Less, 0x1234)
+        );
+        assert_eq!(
+            Instruction::decode(0x6A00, &mut || 0x1234),
+            Instruction::JCC(BranchCondition::Greater, 0x1234)
+        );
 
-        // CALL: 0x7
         let mut calls = 0;
-        assert_eq!(Instruction::decode(0x7000, &mut || { calls += 1; 0xABCD }), Instruction::CALL(0xABCD));
+        assert_eq!(
+            Instruction::decode(0x7000, &mut || {
+                calls += 1;
+                0xABCD
+            }),
+            Instruction::CALL(0xABCD)
+        );
         assert_eq!(calls, 1);
     }
 
     #[test]
     fn test_decode_unknown() {
         let mut dw = || dummy_next_word();
-        // Unknown sub-op for 0x0
-        assert_eq!(Instruction::decode(0x0C00, &mut dw), Instruction::UNKNOWN(0x0C00));
-        assert_eq!(Instruction::decode(0x0114, &mut dw), Instruction::UNKNOWN(0x0114));
-
-        // Unknown top-level opcode (none of 0x0..=0xF match anything else since it's an exhaustive enum for op 4 bits,
-        // but any other pattern that might sneak through or future expansion)
-        // Note: op is 4 bits, so 0x0 to 0xF covers all possibilities.
-        // We test any opcode that falls into the catch-all `_ => Instruction::UNKNOWN(opcode)` in the 0x0 match branch.
         assert_eq!(Instruction::decode(0x00A0, &mut dw), Instruction::UNKNOWN(0x00A0));
+        assert_eq!(Instruction::decode(0x0114, &mut dw), Instruction::UNKNOWN(0x0114));
+        assert_eq!(Instruction::decode(0x0E00, &mut dw), Instruction::UNKNOWN(0x0E00));
         assert_eq!(Instruction::decode(0x0F00, &mut dw), Instruction::UNKNOWN(0x0F00));
+        assert_eq!(Instruction::decode(0x6C00, &mut dw), Instruction::UNKNOWN(0x6C00));
     }
 }

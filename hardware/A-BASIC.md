@@ -1,247 +1,241 @@
-# A-BASIC (Amadeus BASIC) V0.8.1
+# A-BASIC (Amadeus BASIC) V1.0
 
-A-BASIC is the primary, interactive operating system shell for the **IBN-5100-A** (Amadeus) Fantasy PC. It is written entirely in the custom 16-bit RISC assembly language of the host hardware and runs directly on the bare metal.
+**A-BASIC** is the primary interactive operating system shell for the **IBN-5100-A (Amadeus)** Fantasy PC. It is written entirely in IBN-5100-A Rev 2.0 assembly ([amadeus_os.asm](amadeus_os.asm)) and runs bare-metal out of the **32 KB Bank 0 Language ROS (`0x8000`–`0xFFFF`)**, booted by the 4 KB Executive BIOS ([bios.asm](bios.asm)).
 
-Instead of dropping the user into a traditional DOS-style command prompt (`C:\>`), the IBN-5100-A bootloader immediately initializes the A-BASIC interpreter environment, historically inspired by early microcomputers (like Dartmouth BASIC and early MS BASIC).
+Inspired by classic 1970s microcomputers (including the 1975 IBM 5100), powering on the IBN-5100-A drops you straight into the `> ` BASIC prompt on a scrolling 64×16 green CRT.
 
-## Features
+---
 
-### 14. Random Number Generation (`RND`)
-A-BASIC includes a fast LFSR-based random number generator!
-- `RND` returns a 16-bit random value (0-65535)
-- Uses a 16-bit Fibonacci LFSR with taps at bits 14, 13, and 11
-- Seed is stored at memory addresses `0x2BFE-0x2BFF` and initialized to `0xDEAD` on boot
-- Period of 65,535 values before repeating
-- Deterministic for debugging and reproducible game behavior
+## Quick Start
 
-```basic
-> PRINT RND
-23847
-> PRINT RND
-51293
-> LET X = RND
-> PRINT X
-12045
+```bash
+cd hardware
+
+# Interactive headless terminal (pure Rust, with persistent .tape file)
+cargo run --bin headless --no-default-features -- --tape mygame.tape
+
+# Glowing green 64x16 CRT window (requires minifb / gui feature)
+cargo run --bin hardware -- bios.bin --bank0 abasic.bin --tape mygame.tape
 ```
 
-*Note: RND(N) with modulus argument will be added in V0.8.2. For now, use modulo arithmetic manually: `RND - ((RND / N) * N)` for 0 to N-1 range.*
+---
 
-### 1. Variables
-A-BASIC provides **26 single-letter variables** (`A` through `Z`).
-- All variables are 16-bit signed integers.
-- Variables are zero-initialized on boot.
-- They are stored sequentially in Fixed RAM starting at `0x2B00`.
+## Language Features
 
-### 2. Arrays
-A-BASIC supports **26 arrays** (`A` through `Z`), separate from scalar variables!
-- Arrays are declared using the `DIM` command: `DIM X(10)` creates array X with 10 elements (indices 0-9).
-- Array elements are accessed using parentheses: `X(0)`, `X(5)`, etc.
-- Each array can hold up to 256 16-bit signed integers.
-- Arrays are stored in a dedicated data pool starting at `0x2C00`.
-- Array metadata (size and pointer) is stored at `0x2B34` - `0x2B9B`.
-- Accessing an index out of bounds triggers an `ARRAY INDEX ERROR`.
+### 1. Variables (`A`–`Z`)
+- **26 single-letter scalar variables** (`A` through `Z`), uppercase.
+- All values are **16-bit signed integers** (`-32768` to `32767`).
+- Zero-initialized on boot and on `NEW`.
+- Stored sequentially in Fixed RAM at `0x2B00`–`0x2B33` (2 bytes Big-Endian each).
+
+### 2. Arrays (`DIM` & `X(expr)`)
+- **26 arrays** (`A` through `Z`), independent from scalar variables.
+- Declare with `DIM X(size)` where `size` is any expression evaluating to `1..=256` (indices `0` to `size - 1`).
+- Index expressions can be arbitrary math expressions (`A(I + 1)`).
+- Arrays are dynamically allocated from the dedicated **4 KB Array Data Pool (`0x5000`–`0x5FFF`)**, completely separate from Program Memory (`0x3000`–`0x4FFF`).
+- Out-of-bounds indices (`< 0` or `>= size`) or undeclared arrays trigger `ARRAY INDEX ERROR`.
 
 ```basic
 > DIM A(10)
-> LET A(0) = 100
-> PRINT A(0)
+> LET I = 2
+> LET A(I) = 100
+> PRINT A(1 + 1)
 100
 ```
 
 ### 3. Assignment (`LET`)
-You can assign values to variables using the `LET` keyword.
+Assigns any expression to a scalar variable or array element.
 ```basic
 > LET A = 5
 > LET X = 1000
 > LET B = A + X
+> LET A(0) = B * 2
 ```
-*Note: The `LET` keyword is strictly required for assignment. Typing `A = 5` will result in a SYNTAX ERROR.*
+*Note: The `LET` keyword is required for assignment. Typing `A = 5` produces a `SYNTAX ERROR`.*
 
-### 4. Immediate Evaluation & Printing
-If you type a raw mathematical expression or a variable name, A-BASIC will immediately evaluate it and print the result.
-```basic
-> A
-5
-> A + 5
-10
-> 12 * 12
-144
-```
-
-### 5. `PRINT` Command
-The `PRINT` command handles two distinct behaviors:
-1. **Raw String Echo:** If the first character is a double quote (`"`), it prints exactly what is inside the quotes.
-2. **Evaluation:** If it is *not* a quote, it assumes you are typing a mathematical expression or a variable and evaluates it.
-```basic
-> PRINT "HELLO WORLD"
-HELLO WORLD
-> LET A = 10
-> PRINT A * 5
-50
-```
-*(Note: In V0.8, you cannot mix strings and variables on the same `PRINT` line yet).*
-
-### 6. `CLS` Command
-Clears the screen (fills Video RAM with spaces) and resets the cursor to the top-left corner.
-```basic
-> CLS
-```
-
-### 7. Program Memory (Line Numbers)
-In V0.4, A-BASIC introduces programmable memory! If you prefix any command with a numerical digit, A-BASIC will not execute it immediately. Instead, it will store the command in the Fixed RAM Program Buffer (starting at `0x3000`).
+### 4. Printing & Immediate Evaluation (`PRINT`)
+`PRINT` supports **mixed strings and expressions** separated by `;` (no space) or `,` (single space):
+- A trailing `;` or `,` suppresses the automatic newline (ideal with `LOCATE` for game drawing).
+- Bare `PRINT` outputs a blank line.
+- Typing a raw expression at the prompt without `PRINT` also evaluates and prints it immediately.
 
 ```basic
-> 10 LET A = 5
-> 20 LET B = A * 2
-> 30 PRINT B
-```
-*(Note for V0.4: Lines are appended to memory exactly as they are typed. Out-of-order line insertion or replacing existing lines is not yet supported. Please type programs sequentially!).*
-
-### 8. `LIST` Command
-The `LIST` command prints the current program stored in memory to the screen.
-```basic
-> LIST
-10 LET A = 5
-20 LET B = A * 2
-30 PRINT B
+> PRINT "EL PSY KONGROO"
+EL PSY KONGROO
+> LET S = 42
+> PRINT "SCORE: "; S
+SCORE: 42
+> PRINT "X=", 10; " Y=", 20;
 ```
 
-### 9. `RUN` Command
-The `RUN` command sequentially executes the stored program from the beginning.
+### 5. Mathematical Expressions
+Full signed 16-bit integer arithmetic (`-32768` to `32767`):
+- `+` Addition (hardware `JO` overflow check → `OVERFLOW ERROR`)
+- `-` Subtraction (hardware `JO` overflow check → `OVERFLOW ERROR`) and unary negation (`-5`, `-A`)
+- `*` Multiplication (low 16-bit two's complement)
+- `/` Signed integer division via `IDIV` (`-10 / 2 = -5`; division by `0` → `DIV BY ZERO`)
+
+#### Left-to-Right Evaluation & Space Agnosticism
+Expressions are evaluated strictly **left-to-right** (no PEMDAS/BODMAS operator precedence), and spaces around tokens are ignored:
 ```basic
+> 5 + 5 * 2
+20
+> LET A=5+3
+> PRINT -10 / 2
+-5
+```
+
+### 6. Random Numbers (`RND` & `RND(N)`)
+Powered by a maximal-period 16-bit Fibonacci LFSR (`x^16 + x^14 + x^13 + x^11 + 1`, taps at bits 15, 13, 12, 10) seeded to `0xDEAD` at `0x2812` on boot and `NEW`:
+- `RND` or `RND()` returns a non-negative 16-bit random integer (`0`–`32767`).
+- `RND(N)` returns a random integer in `0` to `N - 1`, where `N` can be any positive expression.
+
+```basic
+> PRINT RND
+17463
+> PRINT RND(6) + 1
+4
+> LET X = RND(100)
+```
+
+### 7. Sorted Program Editing, `LIST`, `RUN`, `GOTO`, `NEW`, `REM`, `END`
+Prefixing a command with a line number stores it in a **sorted linked list** in Fixed RAM (`0x3000`–`0x4FFF`):
+- **Insert in order:** Typing `15 ...` inserts between lines `10` and `20`.
+- **Replace:** Typing an existing line number overwrites that line.
+- **Delete:** Typing a bare line number (e.g. `20`) removes that line.
+- `LIST` — Prints all stored lines in ascending numeric order.
+- `RUN` — Resets `FOR`/`GOSUB` stacks and executes from the first line.
+- `GOTO <expr>` — Jumps execution to the target line (`LINE ERROR` if missing).
+- `REM ...` — Comment line (ignored during execution).
+- `END` — Cleanly halts program execution and returns to the `> ` prompt.
+- `NEW` — Clears program memory, scalar variables, arrays, stacks, and resets the RNG seed.
+
+### 8. Loops (`FOR` / `NEXT`) & Subroutines (`GOSUB` / `RETURN`)
+- **`FOR <var> = <start> TO <limit> [STEP <step>]` / `NEXT [<var>]`** — Supports up to **8 nested loops** (`0x2C00`–`0x2C3F`) and positive or negative `STEP` values (default `1`).
+- **`GOSUB <line_expr>` / `RETURN`** — Supports up to **32 nested subroutine calls** (`0x2C40`–`0x2C7F`).
+
+```basic
+> 10 FOR I = 1 TO 3
+> 20 GOSUB 100
+> 30 NEXT I
+> 40 END
+> 100 PRINT "COUNT: "; I
+> 110 RETURN
 > RUN
+COUNT: 1
+COUNT: 2
+COUNT: 3
 ```
 
-### 10. `GOTO` Command
-The `GOTO` command instantly jumps the program execution to the specified line number. If the line does not exist, the program halts and throws a `LINE ERROR`.
-```basic
-> 10 LET A = 5
-> 20 GOTO 40
-> 30 LET A = 100
-> 40 PRINT A
-> RUN
-5
-```
-
-### 11. `INPUT` Command
-The `INPUT` command halts execution and prompts the user (with `? `) to type a numerical value. Once the user types a number and presses ENTER, the value is stored in the specified variable and the program resumes.
+### 9. User Input (`INPUT`)
+`INPUT X` pauses execution, displays `? `, reads an expression from the user, stores the result in variable `X`, and resumes program execution:
 ```basic
 > 10 INPUT X
 > 20 PRINT X * 2
 > RUN
-? 50
-100
+? 42
+84
 ```
 
-### 12. Conditional Execution (`IF ... THEN`)
-A-BASIC supports `IF` statements to control program flow based on conditions. The syntax strictly requires the `THEN` keyword.
+### 10. Conditionals (`IF ... THEN`)
+Evaluates signed comparisons (`=`, `<`, `>`, `<=`, `>=`, `<>`) between arbitrary expressions on both sides, and executes the command after `THEN` if true:
 ```basic
-> 10 LET A = 5
-> 20 IF A = 5 THEN PRINT "FIVE"
-> 30 IF A < 10 THEN LET A = A + 1
-> 40 IF A > 5 THEN GOTO 20
+> IF -5 < 0 THEN PRINT "NEGATIVE"
+NEGATIVE
+> IF K <> 0 THEN GOTO 100
 ```
 
-Supported comparison operators for V0.8:
-- `=` (Equal)
-- `<` (Less than)
-- `>` (Greater than)
+### 11. Game & Hardware Commands (`CLS`, `LOCATE`, `INKEY`, `WAIT`, `BEEP`)
+- **`CLS`** — Clears the 64×16 CRT via BIOS `0x0040` and resets the cursor to `(0, 0)`. (Output past row 15 scrolls automatically via BIOS.)
+- **`LOCATE <col>, <row>`** — Moves the CRT cursor to column `0..63`, row `0..15` (`0x2000 + row * 64 + col`). Pair with `PRINT "@";` to draw without scrolling.
+- **`INKEY`** — Non-blocking expression function that pops the next ASCII key from the 64-byte hardware keyboard FIFO, or returns `0` if no key is queued.
+- **`WAIT <ticks>`** — Pauses for `<ticks>` ticks of the BIOS 60 Hz hardware timer (`0x2820`; e.g., `WAIT 60` ≈ 1 second at 1 MHz).
+- **`BEEP [<tone>]`** — Writes `<tone>` (default `1`) to `IO_BUZZER_CTRL` (`0x100C`).
 
-Both the left and right sides of the comparison can be complex mathematical expressions!
-```basic
-> IF A * 2 > B + 5 THEN PRINT "YES"
-```
+### 12. Magnetic Tape Storage (`CSAVE` / `CLOAD`)
+Saves and restores the stored BASIC program (including its sorted linked-list head pointer) using the IBN-5100-A's 16-bit aligned tape controller (`0x1010`–`0x1017`). Pass `--tape <file.tape>` to `hardware` or `headless` to persist programs to disk across reboots (`CSAVE` auto-flushes as soon as the tape motor turns off):
+- `CSAVE` — Turns on motor, rewinds, writes a 2-byte length header, 2-byte head pointer, and program RAM from `0x3000`, turns off motor (flushing `.tape` to disk), and prints `OK` (or `EMPTY`).
+- `CLOAD` — Rewinds, restores the program bytes and head pointer back into `0x3000`, and prints `OK` (or `EMPTY`).
 
-### 13. Mathematical Operations
-A-BASIC supports full 16-bit signed integer math (`-32768` to `32767`).
-Supported operators:
-- `+` (Addition)
-- `-` (Subtraction)
-- `*` (Multiplication)
-- `/` (Integer Division)
+---
 
-#### Left-to-Right Evaluation
-Expressions can be chained infinitely. However, **A-BASIC does not support operator precedence (BODMAS/PEMDAS)**. Expressions are strictly evaluated left-to-right as they are parsed.
-```basic
-> 5 + 5 * 2
-20
-```
-*(In modern math, this would be 15. In A-BASIC, 5+5 is calculated first (10), then multiplied by 2).*
+## Error Messages & Hardware Feedback
 
-#### Space Agnosticism
-Spaces between numbers, variables, and operators are safely ignored.
-```basic
-> LET A=5
-> LET A = 5
-> LET A  =  5
-```
+On any runtime or syntax error, A-BASIC writes `1` to `IO_BUZZER_CTRL` (`0x100C`), prints the error message, and halts `RUN` mode:
 
-## Error Handling & Hardware Integration
+| Message | Cause |
+| :--- | :--- |
+| `SYNTAX ERROR` | Unknown command, malformed expression, missing `=` / `THEN` / `)`, or invalid `DIM` size (`<= 0` or `> 256`) |
+| `DIV BY ZERO` | Division by `0` |
+| `OVERFLOW ERROR` | Signed 16-bit overflow on `+`, `-`, or `-32768 / -1` (detected directly via CPU `JO` flag) |
+| `ARRAY INDEX ERROR` | Array index `< 0`, `>= declared size`, undeclared array access, or array pool (`0x5000`–`0x5FFF`) exhausted |
+| `LINE ERROR` | `GOTO` or `GOSUB` target line number does not exist |
+| `STACK ERROR` | `FOR`/`NEXT` or `GOSUB`/`RETURN` stack overflow or underflow |
+| `EMPTY` | `CSAVE` with no program in memory, or `CLOAD` from an empty tape |
 
-A-BASIC utilizes the IBN-5100-A's memory-mapped motherboard buzzer (`IO_SPEAKER` at `0x100C`). Whenever an error is encountered, the OS triggers a harsh 800Hz square-wave beep and prints one of the following errors:
+---
 
-*   **`SYNTAX ERROR`**: Triggered by unrecognized commands, malformed math strings, or invalid assignment targets (e.g., `LET 5 = A`).
-*   **`DIV BY ZERO`**: Triggered when attempting to divide by `0` or a variable that evaluates to `0`.
-*   **`OVERFLOW ERROR`**: Triggered when an addition or subtraction operation exceeds the bounds of a signed 16-bit integer (overflows past `32767` or underflows past `-32768`). The OS manually calculates the overflow flag using De Morgan's laws.
-*   **`ARRAY INDEX ERROR`**: Triggered when accessing an array element with an index greater than or equal to the array's declared size.
-*   **`EMPTY`**: Triggered when trying to `CSAVE` an empty program or `CLOAD` from a blank tape.
-*   **Backspace Boundary**: Triggered if the user attempts to backspace past the `> ` prompt.
+## Fixed RAM Memory Map (`0x2800`–`0x7FFF`)
 
-## Technical Notes
-A-BASIC's parser relies entirely on custom assembly routines (`ATOI` and `ITOA`) to convert ASCII strings to 16-bit integers and vice-versa. Because the custom IBN-5100-A CPU lacks a `Jump If Overflow` (JO) flag instruction or 16-bit memory indirect addressing, the OS works around these hardware limitations using complex bitwise logic (XOR/OR) and high-byte/low-byte shifting logic during evaluation.
+| Address Range | Size | Purpose |
+| :--- | :--- | :--- |
+| `0x2800`–`0x2801` | 2 B | CRT cursor VRAM pointer (BIOS-managed) |
+| `0x2802`–`0x281F` | 30 B | A-BASIC interpreter state (input cursor, `LET`/`INPUT` targets, `FOR`/`GOSUB` stack pointers, program & array pointers, run mode, RNG seed at `0x2812`, `IF`/`FOR` temps) |
+| `0x2820`–`0x2821` | 2 B | 60 Hz hardware timer tick counter (BIOS ISR) |
+| `0x2900`–`0x293F` | 64 B | Interactive input line buffer |
+| `0x2A00`–`0x2A1F` | 32 B | `ITOA` digit formatting scratch buffer |
+| `0x2B00`–`0x2B33` | 52 B | Scalar variables `A`–`Z` (26 × 2 B) |
+| `0x2B34`–`0x2B9B` | 104 B | Array metadata `A`–`Z` (26 × 4 B: `[Size, DataPtr]`) |
+| `0x2C00`–`0x2C3F` | 64 B | `FOR` loop stack (8 nested loops × 8 B) |
+| `0x2C40`–`0x2C7F` | 64 B | `GOSUB` return stack (32 nested calls × 2 B) |
+| `0x3000`–`0x4FFF` | 8 KB | Sorted program line linked-list storage |
+| `0x5000`–`0x5FFF` | 4 KB | Dynamic array data pool (up to 2,048 signed 16-bit elements) |
+| `0x6000`–`0x7FFE` | 8 KB | Hardware stack (`SP` resets to `0x7FFE`) |
+
+---
 
 ## Changelog
 
-### V0.8.1 (Current)
-- **Added `RND` function** for random number generation
-- **LFSR-based RNG**: 16-bit Fibonacci LFSR with taps at bits 14, 13, 11
-- **Random seed storage**: Memory addresses `0x2BFE-0x2BFF`, initialized to `0xDEAD`
-- **Period of 65,535 values** before repeating
-- **Deterministic behavior** for debugging and reproducible games
-- **Function parser extension**: ATOI now detects and handles `RND()` syntax
-- *Note: RND(N) with modulus argument scheduled for V0.8.2*
+### V1.0 (Current) — Game-Ready A-BASIC
+- **Sorted line editing:** Out-of-order insertion, line replacement, and bare line-number deletion (with `CSAVE`/`CLOAD` preserving the sorted head pointer).
+- **Structured control flow:** Nested `FOR ... TO ... [STEP ...] / NEXT`, nested `GOSUB / RETURN`, `REM`, `END`, `STACK ERROR`, and extended `IF` operators (`<=`, `>=`, `<>`).
+- **Mixed `PRINT`:** Multiple strings and expressions separated by `;` or `,`, trailing separator newline suppression, and bare `PRINT`.
+- **Game commands & 60 Hz timer:** `LOCATE X, Y`, non-blocking `INKEY`, `WAIT <ticks>` (backed by the BIOS 60 Hz hardware timer enabled on boot), and `BEEP [<tone>]`.
+
+### V0.9 — Rev 2.0 Architecture & Bank 0 Port
+- **Ported to 32 KB Bank 0 Language ROS (`.ORG 0x8000`)**, booted by the new 4 KB Executive BIOS (`bios.asm`, 458 bytes); A-BASIC binary is 3,214 bytes with ~29.5 KB free for future expansion.
+- **Rewritten cleanly on ISA Rev 2.0** (`LDI16`, `MOV`, `PUSH`/`POP`, `AND`, `IDIV`, `MOD`, `LDW`/`STW`, hardware `JO`/`JL`/`JG`/`JNZ` branches, and `.ASCIZ` string tables).
+- **Unified recursive expression evaluator** (`EVAL_EXPR` / `EVAL_ATOM`) supporting signed division (`-10 / 2 = -5`), unary minus, nested array index expressions (`A(I + 1)`), and `RND(N)`.
+- **Fixed V0.6–V0.8.1 bugs:**
+  - Fixed `DIM`, `LET A(I) = ...`, `CLOAD`, and `RND` / `RND(N)` parsing and execution.
+  - Separated Array Data Pool (`0x5000`–`0x5FFF`) from Program Memory (`0x3000`–`0x4FFF`).
+  - Aligned `IF` scratch slots (`0x2816` / `0x2818`) and tape I/O (`0x1010`–`0x1017`) to 16-bit boundaries with real `IO_TAPE_DELAY` waiting.
+- **Added `NEW` command** and **real 16-row CRT scrolling** via BIOS.
+- **Verified with headless integration tests** (`hardware/src/os_tests.rs`).
+
+### V0.8.1
+- Initial `RND` LFSR design and documentation.
 
 ### V0.8
-- **Added `CSAVE` command** for saving programs to magnetic tape
-- **Added `CLOAD` command** for loading programs from magnetic tape
-- **Tape controller hardware** mapped to I/O addresses `0x1010-0x1013`
-- **Simulated tape operations**: motor control, rewind, read/write with realistic delays
-- **Program length prefix** stored as 2-byte header for reliable loading
-- **"EMPTY" error message** for blank program/tape conditions
-- **Enhanced command parser** to distinguish CLS from CSAVE/CLOAD
+- Added `CSAVE` / `CLOAD` commands and memory-mapped tape controller.
 
 ### V0.7
-- **Added `DIM` command** for declaring arrays with syntax `DIM X(size)`
-- **Added array access syntax** `X(index)` in expressions
-- **Added bounds checking** for array access with `ARRAY INDEX ERROR`
-- **Expanded memory map**: Arrays use metadata at `0x2B34-0x2B9B` and data pool at `0x2C00+`
-- **Added `SKIP_DIGITS` helper subroutine** for parsing
-- **Enhanced `ATOI`** to detect and parse array access patterns
-- **New error type**: `ARRAY INDEX ERROR` with hardware buzzer feedback
+- Added `DIM` array declarations, `X(index)` syntax, and `ARRAY INDEX ERROR`.
 
 ### V0.6
-- Added `IF...THEN` conditional statements with `=`, `<`, `>` operators
-- Manual overflow detection using XOR/OR logic
-- Hardware buzzer integration for error feedback
+- Added `IF...THEN` conditionals (`=`, `<`, `>`), overflow checking, and buzzer feedback.
 
 ### V0.5
-- Added `INPUT` command for user interaction
-- Enhanced program storage with line numbers
+- Added `INPUT` command.
 
 ### V0.4
-- Introduced `LIST` and `RUN` commands
-- Added program memory storage starting at `0x3000`
-- Implemented `GOTO` for program flow control
+- Added numbered program lines, `LIST`, `RUN`, and `GOTO`.
 
 ### V0.3
-- Added `CLS` command for screen clearing
-- Improved string handling in `PRINT`
+- Added `CLS` command and quoted string support in `PRINT`.
 
 ### V0.2
-- Basic `PRINT` command with string and expression support
-- `LET` command for variable assignment
+- Added `PRINT` and `LET` commands.
 
 ### V0.1
-- Initial release with 26 variables (A-Z)
-- Left-to-right math evaluation
-- Basic `ATOI`/`ITOA` conversion routines
+- Initial release with 26 variables (`A`–`Z`), left-to-right math, and `ATOI`/`ITOA`.

@@ -3,12 +3,21 @@ name = "hardware"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = ["gui"]
+gui = ["dep:minifb"]
+
 [dependencies]
 bitflags = "2.11.0"
-minifb = "0.28.0"
+minifb = { version = "0.28.0", optional = true }
 
 [dev-dependencies]
 criterion = "0.8.2"
+
+[[bin]]
+name = "hardware"
+path = "src/main.rs"
+required-features = ["gui"]
 
 [[bench]]
 name = "assembler_bench"
