@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IBN-5100-A (Amadeus) Fantasy PC</title>
+<style>
+  :root {
+    --chassis: #2b2c30;
+    --chassis-light: #3a3c42;
+    --chassis-dark: #1b1c1f;
+    --bezel: #121417;
+    --accent-beige: #d4cab8;
+    --phosphor: #33ff33;
+    --phosphor-dim: #1c8f1c;
+    --led-off: #26292d;
+    --led-green: #2dff5c;
+    --led-amber: #ffaa22;
+    --led-red: #ff3b3b;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: radial-gradient(circle at 50% 25%, #1d2226 0%, #0d0f11 100%);
+    color: #dfe4e8;
+    font-family: "Consolas", "Courier New", monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    user-select: none;
+  }
+
+  .machine {
+    width: 100%;
+    max-width: 900px;
+    background: linear-gradient(180deg, var(--chassis-light) 0%, var(--chassis) 14%, var(--chassis) 88%, var(--chassis-dark) 100%);
+    border: 2px solid #4a4d55;
+    border-radius: 12px;
+    box-shadow: 0 20px 55px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    padding: 16px 20px 18px;
+  }
+
+  .top-plate {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 12px;
+    border-bottom: 2px solid #1e2024;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+
+  .badge {
+    background: var(--accent-beige);
+    color: #16181b;
+    font-weight: 900;
+    font-size: 16px;
+    letter-spacing: 2px;
+    padding: 3px 10px;
+    border-radius: 3px;
+    box-shadow: inset 0 -2px 0 rgba(0,0,0,0.25);
+  }
+
+  .subtitle {
+    color: #9ba3ac;
+    font-size: 12px;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+  }
+
+  .leds {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 11px;
+    color: #a4acb5;
+    letter-spacing: 1px;
+  }
+
+  .led-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .led {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--led-off);
+    border: 1px solid #0d0e10;
+    transition: background 0.1s, box-shadow 0.1s;
+  }
+  .led.on-green { background: var(--led-green); box-shadow: 0 0 8px var(--led-green); }
+  .led.on-amber { background: var(--led-amber); box-shadow: 0 0 8px var(--led-amber); }
+  .led.on-red   { background: var(--led-red);   box-shadow: 0 0 8px var(--led-red); }
+
+  .crt-housing {
+    background: var(--bezel);
+    border-radius: 10px;
+    padding: 14px;
+    border: 3px solid #16181c;
+    box-shadow: inset 0 6px 20px rgba(0,0,0,0.85), 0 1px 0 rgba(255,255,255,0.08);
+    position: relative;
+  }
+
+  .crt-screen-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4 / 1;
+    background: #051105;
+    border-radius: 6px;
+    overflow: hidden;
+    box-shadow: 0 0 24px rgba(51, 255, 51, 0.18), inset 0 0 18px rgba(0, 0, 0, 0.75);
+    cursor: text;
+  }
+
+  canvas#crt {
+    width: 100%;
+    height: 100%;
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+
+  /* Subtle CRT scanlines */
+  .crt-screen-wrap::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0) 0px,
+      rgba(0, 0, 0, 0) 2px,
+      rgba(0, 0, 0, 0.18) 3px,
+      rgba(0, 0, 0, 0.18) 4px
+    );
+  }
+
+  .crt-hint {
+    margin-top: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+    color: #79d879;
+    min-height: 18px;
+    flex-wrap: wrap;
+  }
+
+  .panel {
+    margin-top: 14px;
+    background: #202226;
+    border: 1px solid #3c3f47;
+    border-radius: 8px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .panel-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .panel-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: #9ba3ac;
+    margin-right: 4px;
+  }
+
+  select, button {
+    font-family: inherit;
+    font-size: 12px;
+    border-radius: 4px;
+    border: 1px solid #4e525c;
+    background: #30333a;
+    color: #eef2f5;
+    padding: 6px 10px;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s, transform 0.05s;
+  }
+
+  select {
+    flex: 1 1 250px;
+    background: #1a1c20;
+    color: var(--phosphor);
+    border-color: #3f4a40;
+  }
+
+  button:hover { background: #3e424c; border-color: #6b7180; }
+  button:active { transform: translateY(1px); }
+
+  button.primary {
+    background: #235927;
+    border-color: #39a841;
+    color: #e4ffe6;
+    font-weight: bold;
+  }
+  button.primary:hover { background: #2c7031; }
+
+  button.active {
+    background: #6b4e16;
+    border-color: var(--led-amber);
+    color: #fff3d1;
+  }
+
+  button.danger {
+    background: #592323;
+    border-color: #a83939;
+    color: #ffe4e4;
+  }
+  button.danger:hover { background: #732d2d; }
+
+  .spacer { flex: 1; }
+
+  details.guide {
+    margin-top: 12px;
+    background: #191b1f;
+    border: 1px solid #32353d;
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 12px;
+    color: #b7c0c8;
+  }
+
+  details.guide summary {
+    cursor: pointer;
+    color: var(--accent-beige);
+    font-weight: bold;
+    letter-spacing: 0.6px;
+  }
+
+  .guide-grid {
+    margin-top: 8px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 10px;
+    line-height: 1.5;
+  }
+
+  .guide-grid code {
+    color: var(--phosphor);
+    background: #101810;
+    padding: 1px 4px;
+    border-radius: 3px;
+  }
+
+  #tapeInput { display: none; }
+</style>
+</head>
+<body>
+  <div class="machine">
+    <div class="top-plate">
+      <div class="brand">
+        <span class="badge">IBN-5100-A</span>
+        <span class="subtitle">Amadeus 16-Bit Fantasy PC &bull; Rev 2.0</span>
+      </div>
+      <div class="leds">
+        <div class="led-item"><span class="led on-green" id="ledPwr"></span>PWR</div>
+        <div class="led-item"><span class="led on-green" id="ledRun"></span><span id="lblRun">RUN</span></div>
+        <div class="led-item"><span class="led" id="ledBank"></span><span id="lblBank">BANK 0</span></div>
+        <div class="led-item"><span class="led" id="ledTape"></span>TAPE</div>
+      </div>
+    </div>
+
+    <div class="crt-housing">
+      <div class="crt-screen-wrap" id="crtWrap" tabindex="0" title="Click to focus keyboard">
+        <canvas id="crt" width="512" height="128"></canvas>
+      </div>
+      <div class="crt-hint">
+        <span id="tipText">Loading IBN-5100-A WebAssembly core...</span>
+        <span id="focusHint">Click CRT to type</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-row">
+        <span class="panel-label">ROM / Tape:</span>
+        <select id="presetSelect">
+          <option value="0">Bank 0: A-BASIC V1.0 + Hamurabi Tape</option>
+          <option value="1">Bank 1 Cartridge: Amadeus Founder (Startup Tycoon)</option>
+          <option value="2">Bank 1 Cartridge: 60 FPS Native Snake</option>
+          <option value="3">Bank 1 ROM: 1975 Machine-Code Hex Monitor</option>
+          <option value="4">Bank 0: A-BASIC V1.0 (Blank Tape)</option>
+        </select>
+        <button class="primary" id="btnBoot">BOOT / INSERT</button>
+      </div>
+
+      <div class="panel-row">
+        <span class="panel-label">Front Panel:</span>
+        <button id="btnRegs" title="F12">DISPLAY REGISTERS (F12)</button>
+        <button id="btnPause" title="F11">PAUSE (F11)</button>
+        <button id="btnStep" title="F10">STEP (F10)</button>
+        <button id="btnMute" title="F9">MUTE (F9)</button>
+        <button class="danger" id="btnRestart" title="F8">RESTART (F8)</button>
+        <span class="spacer"></span>
+        <button id="btnLoadTape">LOAD .TAPE</button>
+        <button id="btnSaveTape">SAVE .TAPE</button>
+        <input type="file" id="tapeInput" accept=".tape,application/octet-stream">
+      </div>
+    </div>
+
+    <details class="guide">
+      <summary>Quick Reference (A-BASIC V1.0 &amp; Cartridges)</summary>
+      <div class="guide-grid">
+        <div>
+          <strong>Play Hamurabi (Tape):</strong><br>
+          Boot preset 1, then type <code>CLOAD</code> &rarr; Enter, then <code>RUN</code> &rarr; Enter.
+        </div>
+        <div>
+          <strong>Bank 1 Cartridges:</strong><br>
+          Pick Founder, Snake, or Monitor, click <strong>BOOT</strong>, then press <code>2</code> at the BIOS menu. Use <code>WASD</code> / Arrows + <code>Z</code> / <code>Enter</code>, <code>Q</code> for BIOS.
+        </div>
+        <div>
+          <strong>A-BASIC V1.0 Commands:</strong><br>
+          <code>PRINT</code>, <code>LET</code>, <code>DIM</code>, <code>INPUT</code>, <code>IF..THEN</code>, <code>FOR/NEXT</code>, <code>GOSUB/RETURN</code>, <code>GOTO</code>, <code>LOCATE</code>, <code>INKEY</code>, <code>WAIT</code>, <code>BEEP</code>, <code>RND(N)</code>, <code>LIST</code>, <code>RUN</code>, <code>NEW</code>, <code>CLS</code>, <code>CSAVE</code>, <code>CLOAD</code>.
+        </div>
+      </div>
+    </details>
+  </div>
+
+<script>
+(() => {
+  const WIDTH = 512;
+  const HEIGHT = 128;
+  const PRESET_TIPS = {
+    0: 'A-BASIC V1.0 ready — type CLOAD then RUN to play 1973 Hamurabi!',
+    1: 'Dual-ROS BIOS — press 2 for Amadeus Founder (W/S or Arrows, Z/Enter, X reject, E end month).',
+    2: 'Dual-ROS BIOS — press 2 for 60 FPS Snake (WASD or Arrow keys, R retry, Q BIOS).',
+    3: 'Dual-ROS BIOS — press 2 for Hex Monitor (D 2800, W 2850 AB, T 01B8, B basic, R bios).',
+    4: 'A-BASIC V1.0 with blank tape — write BASIC code and type CSAVE, then click SAVE .TAPE!'
+  };
+
+  const canvas = document.getElementById('crt');
+  const ctx = canvas.getContext('2d');
+  const crtWrap = document.getElementById('crtWrap');
+  const tipText = document.getElementById('tipText');
+  const focusHint = document.getElementById('focusHint');
+  const presetSelect = document.getElementById('presetSelect');
+
+  const btnBoot = document.getElementById('btnBoot');
+  const btnRegs = document.getElementById('btnRegs');
+  const btnPause = document.getElementById('btnPause');
+  const btnStep = document.getElementById('btnStep');
+  const btnMute = document.getElementById('btnMute');
+  const btnRestart = document.getElementById('btnRestart');
+  const btnLoadTape = document.getElementById('btnLoadTape');
+  const btnSaveTape = document.getElementById('btnSaveTape');
+  const tapeInput = document.getElementById('tapeInput');
+
+  const ledRun = document.getElementById('ledRun');
+  const lblRun = document.getElementById('lblRun');
+  const ledBank = document.getElementById('ledBank');
+  const lblBank = document.getElementById('lblBank');
+  const ledTape = document.getElementById('ledTape');
+
+  let wasm = null;
+  let paused = false;
+  let showRegs = false;
+  let muted = false;
+  let audioCtx = null;
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+  }
+
+  function playSquareTone(freqHz, durationMs) {
+    if (muted || !audioCtx || freqHz <= 0) return;
+    const now = audioCtx.currentTime;
+    const dur = Math.max(0.03, durationMs / 1000);
+
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(freqHz, now);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.11, now + 0.004);
+    gain.gain.setValueAtTime(0.11, now + Math.max(0.005, dur - 0.01));
+    gain.gain.linearRampToValueAtTime(0.0001, now + dur);
+
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + dur + 0.005);
+  }
+
+  function updatePanelUI() {
+    if (!wasm) return;
+    const bits = wasm.get_status_bits();
+    const halted = (bits & 1) !== 0;
+    const isPaused = (bits & 2) !== 0;
+    const isRegs = (bits & 4) !== 0;
+    const motorOn = (bits & 8) !== 0;
+    const bank = (bits >> 8) & 0x0F;
+
+    btnRegs.classList.toggle('active', isRegs);
+    btnPause.classList.toggle('active', isPaused);
+    btnPause.textContent = isPaused ? 'RESUME (F11)' : 'PAUSE (F11)';
+    btnMute.classList.toggle('active', muted);
+    btnMute.textContent = muted ? 'UNMUTE (F9)' : 'MUTE (F9)';
+
+    ledRun.className = 'led ' + (halted ? 'on-red' : isPaused ? 'on-amber' : 'on-green');
+    lblRun.textContent = halted ? 'HALT' : isPaused ? 'PAUSED' : 'RUN';
+
+    ledBank.className = 'led ' + (bank === 0 ? 'on-green' : 'on-amber');
+    lblBank.textContent = 'BANK ' + bank;
+
+    ledTape.className = 'led ' + (motorOn ? 'on-amber' : '');
+  }
+
+  function drawFrame() {
+    if (!wasm) return;
+    const ptr = wasm.framebuffer_ptr();
+    const pixels = new Uint8ClampedArray(wasm.memory.buffer, ptr, WIDTH * HEIGHT * 4);
+    const img = new ImageData(pixels, WIDTH, HEIGHT);
+    ctx.putImageData(img, 0, 0);
+  }
+
+  function bootPreset(preset) {
+    ensureAudio();
+    paused = false;
+    showRegs = false;
+    wasm.init(preset);
+    tipText.textContent = PRESET_TIPS[preset] || '';
+    updatePanelUI();
+    presetSelect.blur();
+    crtWrap.focus();
+  }
+
+  function toggleRegs() {
+    ensureAudio();
+    showRegs = !showRegs;
+    wasm.set_show_registers(showRegs ? 1 : 0);
+    updatePanelUI();
+  }
+
+  function togglePause() {
+    ensureAudio();
+    paused = !paused;
+    wasm.set_paused(paused ? 1 : 0);
+    updatePanelUI();
+  }
+
+  function doStep() {
+    ensureAudio();
+    if (!paused) {
+      paused = true;
+      wasm.set_paused(1);
+    }
+    wasm.step_one();
+    drawFrame();
+    updatePanelUI();
+  }
+
+  function toggleMute() {
+    muted = !muted;
+    updatePanelUI();
+  }
+
+  function doRestart() {
+    ensureAudio();
+    paused = false;
+    wasm.soft_reset();
+    updatePanelUI();
+    crtWrap.focus();
+  }
+
+  // Front-panel buttons
+  btnBoot.addEventListener('click', () => bootPreset(parseInt(presetSelect.value, 10)));
+  presetSelect.addEventListener('change', () => bootPreset(parseInt(presetSelect.value, 10)));
+  btnRegs.addEventListener('click', toggleRegs);
+  btnPause.addEventListener('click', togglePause);
+  btnStep.addEventListener('click', doStep);
+  btnMute.addEventListener('click', toggleMute);
+  btnRestart.addEventListener('click', doRestart);
+
+  btnSaveTape.addEventListener('click', () => {
+    if (!wasm) return;
+    const len = wasm.tape_len();
+    if (len === 0) {
+      tipText.textContent = 'Tape is empty — write a program in A-BASIC and run CSAVE first!';
+      return;
+    }
+    const ptr = wasm.tape_ptr();
+    const copy = new Uint8Array(wasm.memory.buffer, ptr, len).slice();
+    const blob = new Blob([copy], { type: 'application/octet-stream' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'amadeus.tape';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    tipText.textContent = `Saved amadeus.tape (${len} bytes).`;
+  });
+
+  btnLoadTape.addEventListener('click', () => tapeInput.click());
+  tapeInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file || !wasm) return;
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const ptr = wasm.tape_upload_alloc(buf.length);
+    new Uint8Array(wasm.memory.buffer, ptr, buf.length).set(buf);
+    wasm.tape_upload_commit();
+    tipText.textContent = `Loaded '${file.name}' (${buf.length} bytes) — type CLOAD then RUN in A-BASIC!`;
+    tapeInput.value = '';
+    crtWrap.focus();
+  });
+
+  crtWrap.addEventListener('focus', () => { focusHint.textContent = 'CRT ACTIVE'; });
+  crtWrap.addEventListener('blur', () => { focusHint.textContent = 'Click CRT to type'; });
+  crtWrap.addEventListener('mousedown', () => ensureAudio());
+
+  // Keyboard input
+  window.addEventListener('keydown', (e) => {
+    if (!wasm) return;
+    if (document.activeElement === presetSelect) return;
+
+    if (e.key === 'F12') { e.preventDefault(); toggleRegs(); return; }
+    if (e.key === 'F11') { e.preventDefault(); togglePause(); return; }
+    if (e.key === 'F10') { e.preventDefault(); doStep(); return; }
+    if (e.key === 'F9')  { e.preventDefault(); toggleMute(); return; }
+    if (e.key === 'F8')  { e.preventDefault(); doRestart(); return; }
+
+    ensureAudio();
+
+    // Map Arrow keys to WASD when running a Bank 1 game cartridge (Snake / Founder)
+    const bank = (wasm.get_status_bits() >> 8) & 0x0F;
+    if (bank === 1) {
+      if (e.key === 'ArrowUp')    { e.preventDefault(); wasm.push_key(119); return; }
+      if (e.key === 'ArrowDown')  { e.preventDefault(); wasm.push_key(115); return; }
+      if (e.key === 'ArrowLeft')  { e.preventDefault(); wasm.push_key(97);  return; }
+      if (e.key === 'ArrowRight') { e.preventDefault(); wasm.push_key(100); return; }
+    }
+
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      wasm.push_key(10);
+    } else if (e.key === 'Backspace') {
+      e.preventDefault();
+      wasm.push_key(8);
+    } else if (e.key.length === 1) {
+      const code = e.key.charCodeAt(0);
+      if (code >= 32 && code <= 126) {
+        if (code === 32) e.preventDefault();
+        wasm.push_key(code);
+      }
+    }
+  });
+
+  // 60 FPS emulator loop
+  function tick() {
+    if (wasm) {
+      wasm.step_frame();
+      const tone = wasm.take_buzzer_tone();
+      if (tone !== 0) {
+        playSquareTone(tone >>> 16, tone & 0xFFFF);
+      }
+      drawFrame();
+      updatePanelUI();
+    }
+    requestAnimationFrame(tick);
+  }
+
+  async function start() {
+    try {
+      const res = await fetch('ibn5100a.wasm');
+      const bytes = await res.arrayBuffer();
+      const { instance } = await WebAssembly.instantiate(bytes, {});
+      wasm = instance.exports;
+      bootPreset(0);
+      requestAnimationFrame(tick);
+    } catch (err) {
+      tipText.textContent = 'Failed to load ibn5100a.wasm: ' + err;
+      console.error(err);
+    }
+  }
+
+  start();
+})();
+</script>
+</body>
+</html>

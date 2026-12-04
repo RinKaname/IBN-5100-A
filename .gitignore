@@ -8,6 +8,7 @@ __pycache__/
 *.dll
 *.so
 *.a
+*.wasm
 *.class
 
 # Dependencies
@@ -19,6 +20,7 @@ node_modules/
 target/
 .gradle/
 dist/
+!web/dist/
 build/
 
 # Logs and temp files

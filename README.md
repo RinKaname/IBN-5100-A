@@ -92,6 +92,17 @@ cargo run --bin assembler --no-default-features -- bios.asm bios.bin
 cargo run --bin assembler --no-default-features -- amadeus_os.asm abasic.bin
 ```
 
+### Build the WebAssembly / Browser Edition (itch.io)
+
+```powershell
+rustup target add wasm32-unknown-unknown
+powershell -ExecutionPolicy Bypass -File web\build_itch.ps1
+
+# Preview locally in your browser:
+cd web\dist
+python -m http.server 8000
+```
+
 ### Run Unit Tests
 
 ```bash
@@ -135,6 +146,11 @@ IBN-5100-A/
             ├── assembler.rs                        # Assembler CLI wrapper
             ├── headless.rs                         # Pure-Rust interactive terminal CRT
             └── make_tape.rs                        # Packs .bas files into .tape cartridges
+└── web/
+    ├── Cargo.toml                                  # Standalone wasm32-unknown-unknown cdylib
+    ├── build_itch.ps1                              # Builds WASM & packages itch.io HTML5 .zip
+    ├── src/lib.rs                                  # WASM bindings + embedded ROM/Tape presets
+    └── dist/index.html                             # IBM 5100 chassis UI, CRT canvas & WebAudio buzzer
 ```
 
 ## Current Status & Roadmap
@@ -144,7 +160,7 @@ IBN-5100-A/
 - **Banked Bus & Peripherals:** 4 KB Executive ROS + 2×32 KB ROM banks + 14×32 KB RAM banks, uniform 16-bit-aligned I/O, 64-byte keyboard FIFO queue, timer interrupts, and persistent `.tape` file drive (`--tape file.tape`)
 - **Executive BIOS (`bios.asm`, 840 bytes) + Bank 0 A-BASIC V1.0 (`abasic.bin`, 4,568 bytes) + Bank 1 ROMs (`games/founder.bin`, `games/snake.bin`, `monitor.bin`):** Dual-ROS boot menu, bank-switch trampolines, 60 Hz timer IRQ, CRT scrolling, full A-BASIC V1.0, Amadeus Founder startup tycoon, 60 FPS native Snake cartridge, and 1975-style Hex Monitor
 - **Two-Pass Assembler (`hardware::assembler`) & Headless Terminal (`headless`):** Full Rev 2.0 support with `.ORG`, `.DB`, `.DW`, `.ASCIZ`, `.ALIGN`, char/signed literals, and duplicate-label checking
-- **CRT GUI, Buzzer Audio & Front-Panel Monitor (`hardware`):** Glowing green 64×16 CRT with blinking block cursor (`0x2800`), real square-wave motherboard buzzer (`F9` Mute), IBM 5100-style **`F12` `DISPLAY REGISTERS`** overlay, **`F11` Pause/Run**, **`F10` Single-Step**, and **`F8` `RESTART`**
+- **CRT GUI, WebAssembly Edition, Buzzer Audio & Front-Panel Monitor (`hardware` & `web`):** Glowing green 64×16 CRT with blinking block cursor (`0x2800`), real square-wave buzzer (Windows `winmm` & browser WebAudio), IBM 5100-style **`F12` `DISPLAY REGISTERS`**, **`F11` Pause/Run**, **`F10` Single-Step**, **`F9` Mute**, **`F8` `RESTART`**, plus a ~31 KB itch.io HTML5/WASM browser bundle with `.tape` upload/download
 - **Unit & headless OS integration test suite** (with optional `gui` feature so headless builds & assembler don't require `minifb`)
 
 **In Progress / Planned:**
